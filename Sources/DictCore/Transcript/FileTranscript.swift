@@ -6,14 +6,29 @@ public struct TranscriptSegment: Codable, Equatable, Sendable {
   public let text: String
   public let speakerID: String?
   public let channel: String?
+  public var words: [TimedWord] = []
+  private enum CodingKeys: String, CodingKey { case start, end, text, speakerID, channel }
   public init(
-    start: Double, end: Double, text: String, speakerID: String? = nil, channel: String? = nil
+    start: Double, end: Double, text: String, speakerID: String? = nil, channel: String? = nil,
+    words: [TimedWord] = []
   ) {
     self.start = start
     self.end = end
     self.text = text
     self.speakerID = speakerID
     self.channel = channel
+    self.words = words
+  }
+}
+
+public struct TimedWord: Equatable, Sendable {
+  public let text: String
+  public let start: Double
+  public let end: Double
+  public init(text: String, start: Double, end: Double) {
+    self.text = text
+    self.start = start
+    self.end = end
   }
 }
 
@@ -24,15 +39,18 @@ public struct FileTranscript: Codable, Equatable, Sendable {
   public var startedAt: Date?
   public var processedUntil: Double = 0
   public var complete = false
-  // A missing value means the recording did not specify a speaker mode.
+  public var interrupted: Bool?
   public var speakerRecognitionEnabled: Bool?
   public var diarizationMethod: String?
   public var asrWarnings: [String]?
   public var speakerNames: [String: String] = [:]
   public var speakerNameSuggestions: [String: String] = [:]
-  // Relative name of the audio file removed when this record is deleted.
+  public var audioTruncated: Bool?
   public var audioFile: String?
   public var audioFileInProgress: String?
+  public var ownVoiceAudioFile: String?
+  public var ownVoiceAudioFileInProgress: String?
+  public var recognition: SavedRecognition?
   public var segments: [TranscriptSegment] = []
   public let timestampBasis: String
   public let timestampPrecision: String
@@ -87,10 +105,13 @@ public struct FileTranscript: Codable, Equatable, Sendable {
   public func json() throws -> Data {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    // The audio file name points into the app's private history folder, so it is not exported.
     var exported = self
     exported.audioFile = nil
     exported.audioFileInProgress = nil
+    exported.audioTruncated = nil
+    exported.ownVoiceAudioFile = nil
+    exported.ownVoiceAudioFileInProgress = nil
+    exported.recognition = nil
     return try encoder.encode(exported)
   }
 }

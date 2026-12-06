@@ -33,6 +33,12 @@ jobs:
           DICT_LIVE_SECURE_INPUT: "1"
         run: |
           /usr/bin/arch -arm64 swift test --filter 'SecureInputTests/testLiveDetectorSeesOwnSecureInputAndLeavesItOff'
+      - name: Verify the voice key lifecycle
+        env:
+          DICT_LIVE_KEYCHAIN_TEST: "1"
+        run: |
+          /usr/bin/arch -arm64 swift test --filter 'LoginKeychainVoiceKeyProviderTests/testLiveKeychainCreateReadDeleteAndAbsentAgain'
+          python3 -m unittest discover -s scripts/tests -p test_purge_voice_key.py
       - name: Run live meeting and clipboard scenarios
         run: task test:ui:live
       - name: Quit the test app

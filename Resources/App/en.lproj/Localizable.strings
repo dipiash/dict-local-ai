@@ -405,3 +405,5 @@
 "settings.secure-input-active" = "Secure Input is active. Shortcuts may be unavailable until it is disabled.";
 "recognition.speaker-search-failed" = "Speaker recognition failed. The transcript is available without speaker labels.";
 "models.voice-profiles-detail" = "ResNet34-LM and Silero VAD process voice samples for People. They are installed with the other models.";
+"history.title-too-long" = "Use a title of no more than %lld characters.";
+"history.record-in-progress" = "You can rename this record after recording finishes.";

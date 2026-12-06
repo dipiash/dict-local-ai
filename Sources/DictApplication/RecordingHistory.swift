@@ -3,7 +3,7 @@ import Foundation
 
 public struct RecordingStorageError: LocalizedError, Sendable {
   public enum Kind: Sendable {
-    case storage, missingRecord
+    case storage, missingRecord, conflict, invalidTitle, inProgress
   }
 
   public let kind: Kind
@@ -53,10 +53,18 @@ public struct AudioCleanupResult: Equatable, Sendable {
   }
 }
 
+extension RecordingHistoryRepository {
+  public func replace(_ id: UUID, transcript: FileTranscript, expecting: FileTranscript?) throws {
+    try replace(id, transcript: transcript)
+  }
+}
+
 public protocol RecordingHistoryRepository: RecordingWriter {
   func load(_ id: UUID) throws -> FileTranscript?
   func list(category: RecordingCategory?) throws -> [RecordingSummary]
   func replace(_ id: UUID, transcript: FileTranscript) throws
+  func replace(_ id: UUID, transcript: FileTranscript, expecting: FileTranscript?) throws
+  @discardableResult func rename(_ id: UUID, to title: String) throws -> String
   func delete(_ id: UUID) throws
   func deleteAll(category: RecordingCategory?) throws
   func prune(retentionDays: Int, now: Date) throws
@@ -86,10 +94,14 @@ public struct RecordingHistory: Sendable {
     try repository().load(id)
   }
 
-  public func saveDraft(_ draft: HistoryDraft) throws -> Bool {
+  public func saveDraft(_ draft: HistoryDraft, expecting: FileTranscript? = nil) throws -> Bool {
     guard draft.isDirty, let id = draft.id, let document = draft.document else { return false }
-    try repository().replace(id, transcript: document)
+    try repository().replace(id, transcript: document, expecting: expecting)
     return true
+  }
+
+  @discardableResult public func rename(_ id: UUID, to title: String) throws -> String {
+    try repository().rename(id, to: title)
   }
 
   public func delete(_ id: UUID) throws {

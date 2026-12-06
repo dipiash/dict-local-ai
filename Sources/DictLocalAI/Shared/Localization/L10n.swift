@@ -25,6 +25,9 @@ enum L10n {
     switch database.kind {
     case .storage: return text("history.database-unavailable")
     case .missingRecord: return text("history.record-missing")
+    case .conflict: return text("history.record-changed-while-open")
+    case .invalidTitle: return text("history.title-too-long", Int64(RecordingTitle.maximumLength))
+    case .inProgress: return text("history.record-in-progress")
     }
   }
 }
