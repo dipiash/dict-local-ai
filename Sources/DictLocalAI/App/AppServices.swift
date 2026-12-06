@@ -17,6 +17,7 @@ final class AppServices: ObservableObject {
   private let recognizer = RecognitionService()
   @Published private(set) var ready = false
   @Published private(set) var speakerModelsReady = false
+  @Published private(set) var voiceModelsReady = false
   @Published private(set) var installingModel: ManagedModel?
   @Published private(set) var installing = false
   @Published private(set) var setupMessage = L10n.text("models.manage-models-in-the-models")
@@ -184,6 +185,7 @@ final class AppServices: ObservableObject {
     switch kind {
     case .ultra: ready = true
     case .nemotron: speakerModelsReady = true
+    case .voice: voiceModelsReady = true
     }
   }
 

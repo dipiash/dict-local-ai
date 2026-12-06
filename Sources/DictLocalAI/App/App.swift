@@ -576,6 +576,12 @@ enum ApplicationMenus {
     if let command = HistoryFixtureArguments.parse(Array(CommandLine.arguments.dropFirst())) {
       HistoryFixtureRunner.start(command)
     }
+    if let command = VadProbabilityArguments.parse(Array(CommandLine.arguments.dropFirst())) {
+      VadProbabilityRunner.start(command)
+    }
+    if let command = VoiceSampleAnalysisArguments.parse(Array(CommandLine.arguments.dropFirst())) {
+      VoiceSampleAnalysisRunner.start(command)
+    }
     if CommandLine.arguments.contains("--check-localization") {
       LocalizationCheck.printResult()
       return

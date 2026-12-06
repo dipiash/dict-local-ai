@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fail closed on prohibited tracked artifact paths. Run inside the public Git repo."""
+import hashlib
 import pathlib
 import re
 import unicodedata
@@ -20,13 +21,32 @@ blocked_suffixes = {".pyc", ".pyo", ".dmg", ".app", ".zip", ".key", ".p8", ".p12
 allowed_benchmarks = {"benchmarks/readme.md", "benchmarks/references.json"}
 private_review = re.compile(r"(?:^|[-_. ])(?:handoff|manifest|private[-_. ]review(?:[-_. ]kit)?|independent[-_. ]review|"
                             r"public[-_. ]checklist|public[-_. ]preparation[-_. ]prompt)(?:[-_. (]|$)")
+pinned_assets = {
+    'Resources/Models/silero_vad_v63.mlmodelc/analytics/coremldata.bin':
+        '145d7d973d25449308e1dc1943099b535c2eea6afba71968adcfff1fd133f993',
+    'Resources/Models/silero_vad_v63.mlmodelc/coremldata.bin':
+        'fb26b51a63bba93bcd80dd9be0bc2c99e150754a4b87845289b034e3781cba35',
+    'Resources/Models/silero_vad_v63.mlmodelc/metadata.json':
+        'f5e693734ce6c4d4decafdbd462ebd2639d03483cab49e07ecffc8609add1578',
+    'Resources/Models/silero_vad_v63.mlmodelc/model.mil':
+        '1a06697525115a0f15f032e92adf33b82fa6180a298110ee4a5e83009cc6d20f',
+    'Resources/Models/silero_vad_v63.mlmodelc/weights/weight.bin':
+        '959f10cc85fcec2bb38d3c94b453f08535a5a1d930db023581c2172dca8b8b5d',
+    'scripts/tests/fixtures/voice_gate_medoid_parity.json':
+        '60d41cbe154b3a5b1119f93eef55c8b3c50c38795f612e14242260b6957428ae',
+}
 errors = []
 seen = set()
 for metadata, raw_path in entries:
     original = raw_path.decode()
     name = unicodedata.normalize("NFC", original).casefold()
     path = pathlib.PurePosixPath(name)
-    mode, _, stage = metadata.split()
+    mode, oid, stage = metadata.split()
+    if original in pinned_assets and mode == b"100644" and stage == b"0" and name not in seen:
+        content = subprocess.check_output(["git", "cat-file", "blob", oid.decode()], cwd=ROOT)
+        if hashlib.sha256(content).hexdigest() == pinned_assets[original]:
+            seen.add(name)
+            continue
     if (mode not in (b"100644", b"100755") or stage != b"0" or name in seen
             or blocked_dirs.intersection(path.parts)
             or private_review.search(path.name)
