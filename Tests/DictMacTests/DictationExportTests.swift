@@ -5,7 +5,7 @@ import XCTest
 @testable import DictLocalAI
 
 @MainActor
-final class DictationExportTests: XCTestCase {
+final class DictationExportTests: IsolatedTestCase {
   func testPlainTXTContainsOnlyEditorTextAndNoReportMetadata() {
     let editedText = "Раз, два, три.\nИсправленный фрагмент."
     let bytes = TranscriptExporter.plainTextData(editedText)

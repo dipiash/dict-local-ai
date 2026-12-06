@@ -22,6 +22,7 @@ applicable scenarios below before release.
 - **Unit tests** check pure logic without files, threads or the system. Most of `DictCoreTests` (transcript and recognition rules) and `DictApplicationTests` (workflows with fake adapters) are unit tests.
 - **Integration tests** use real parts: `DictStorageTests` run against a real SQLite database, and some `DictApplicationTests` and `DictMacTests` use audio files, threads and native adapters. `DictMacTests` also holds the checks for the macOS adapters.
 - Run both levels with `task check`. `scripts/development/test.sh` sets `DICT_LOG_DIR` to a temporary folder, so tests never write into the live log folder of the installed app.
+- The macOS test launcher isolates application data and logs in temporary directories, including Thread Sanitizer runs. Direct XCTest runs refuse overrides that point into the installed app’s data or logs.
 - **Hotkey concurrency.** The regular suite checks event order, Escape handling and tap shutdown. Run `task test:shortcut-concurrency` on Apple Silicon to repeat these tests with Thread Sanitizer. The macOS CI job runs both modes.
 
 - **Contracts.** `task test:contracts` runs the Python tests in `scripts/tests`: packaging, paths, UI tokens and source-level layout rules.

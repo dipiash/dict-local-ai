@@ -4,7 +4,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class HistoryFixtureCommandTests: XCTestCase {
+final class HistoryFixtureCommandTests: IsolatedTestCase {
   func testNormalLaunchBypassesDevelopmentCommand() {
     XCTAssertNil(HistoryFixtureArguments.parse(["--other"]))
   }

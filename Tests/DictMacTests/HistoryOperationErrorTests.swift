@@ -6,7 +6,7 @@ import XCTest
 @testable import DictLocalAI
 
 @MainActor
-final class HistoryOperationErrorTests: XCTestCase {
+final class HistoryOperationErrorTests: IsolatedTestCase {
   func testReloadPreservesAnFailureThatAnotherActionSetMeanwhile() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

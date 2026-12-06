@@ -18,7 +18,7 @@ private final class Actions: @unchecked Sendable {
   }
 }
 
-final class ShortcutStateMachineTests: XCTestCase {
+final class ShortcutStateMachineTests: IsolatedTestCase {
   private let fn = Shortcut(key: 63, modifiers: 0, label: "Fn")
   private let controlSpace = Shortcut(
     key: 49, modifiers: CGEventFlags.maskControl.rawValue, label: "Ctrl Space")

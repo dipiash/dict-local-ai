@@ -5,7 +5,7 @@ import XCTest
 @testable import DictLocalAI
 
 @MainActor
-final class HistoryPlaybackControllerTests: XCTestCase {
+final class HistoryPlaybackControllerTests: IsolatedTestCase {
   private final class FakePlayback: ArchivedAudioPlayback {
     var onFinish: (() -> Void)?
     var currentTime: TimeInterval = 0

@@ -5,7 +5,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class MeetingJournalTests: XCTestCase {
+final class MeetingJournalTests: IsolatedTestCase {
   private func withFolder(_ body: (URL) throws -> Void) throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

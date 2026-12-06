@@ -2,7 +2,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class DroppedLogRunTests: XCTestCase {
+final class DroppedLogRunTests: IsolatedTestCase {
   func testExclusivelyTheFirstLossOfARunIsReported() {
     var counter = DroppedLogRun()
     XCTAssertTrue(counter.failed())

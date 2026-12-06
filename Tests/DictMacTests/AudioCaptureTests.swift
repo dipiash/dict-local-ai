@@ -4,7 +4,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class AudioCaptureTests: XCTestCase {
+final class AudioCaptureTests: IsolatedTestCase {
   func testTapConvertsOnBackgroundQueueAndIgnoresOldGeneration() async throws {
     let captured = CapturedAudio()
     let generation = UUID()

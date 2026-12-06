@@ -3,7 +3,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class ParakeetInstallationTests: XCTestCase {
+final class ParakeetInstallationTests: IsolatedTestCase {
   func testUsesOnlyCurrentVocabularyName() {
     let directory = URL(fileURLWithPath: "/tmp/model-directory")
     XCTAssertEqual(

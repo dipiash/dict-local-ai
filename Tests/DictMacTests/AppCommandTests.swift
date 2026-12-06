@@ -4,7 +4,7 @@ import XCTest
 @testable import DictLocalAI
 
 @MainActor
-final class AppCommandTests: XCTestCase {
+final class AppCommandTests: IsolatedTestCase {
   func testStandardEditMenuUsesResponderChainAndQuitUsesTerminate() throws {
     _ = NSApplication.shared
     let menu = ApplicationMenus.make()

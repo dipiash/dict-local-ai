@@ -2,7 +2,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class IsolatedAppDataTests: XCTestCase {
+final class IsolatedAppDataTests: IsolatedTestCase {
   private func folder() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   }

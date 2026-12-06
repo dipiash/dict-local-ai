@@ -63,7 +63,7 @@ private final class FakeTapDriver: @unchecked Sendable {
   }
 }
 
-final class ShortcutConcurrencyTests: XCTestCase {
+final class ShortcutConcurrencyTests: IsolatedTestCase {
   private let fn = Shortcut(key: 63, modifiers: 0, label: "Fn")
 
   private func make(

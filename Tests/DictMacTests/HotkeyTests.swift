@@ -4,7 +4,7 @@ import XCTest
 @testable import DictLocalAI
 
 @MainActor
-final class HotkeyTests: XCTestCase {
+final class HotkeyTests: IsolatedTestCase {
   private func event(_ key: UInt16, _ flags: CGEventFlags = [], repeatKey: Bool = false) -> CGEvent
   {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)!
