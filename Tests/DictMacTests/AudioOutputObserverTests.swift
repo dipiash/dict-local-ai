@@ -3,7 +3,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class AudioOutputObserverTests: XCTestCase {
+final class AudioOutputObserverTests: IsolatedTestCase {
   private let speakers = AudioOutputIdentity(transport: .builtin, uid: "BuiltInSpeakerDevice")
   private let airPods = AudioOutputIdentity(
     transport: .bluetooth, uid: "AA-BB-CC-DD-EE-FF:output")

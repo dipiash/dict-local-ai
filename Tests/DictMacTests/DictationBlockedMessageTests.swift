@@ -3,7 +3,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class DictationBlockedMessageTests: XCTestCase {
+final class DictationBlockedMessageTests: IsolatedTestCase {
   @MainActor
   func testDictationNoticeNamesTheActiveWorkflow() {
     XCTAssertEqual(DictationSession.blockedDictationMessageKey(.meeting), "dictation.busy-meeting")

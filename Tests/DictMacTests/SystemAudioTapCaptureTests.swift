@@ -5,7 +5,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class SystemAudioTapCaptureTests: XCTestCase {
+final class SystemAudioTapCaptureTests: IsolatedTestCase {
   @MainActor
   func testSystemAudioCallbacksResampleOffMainAndStopAfterFailure() async throws {
     let processor = MeetingAudioProcessor()

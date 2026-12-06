@@ -3,7 +3,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class HistoryAudioFileTests: XCTestCase {
+final class HistoryAudioFileTests: IsolatedTestCase {
   private func readSavedSamples(_ url: URL, frames: AVAudioFramePosition) -> AVAudioFile? {
     let deadline = Date().addingTimeInterval(10)
     while Date() < deadline {

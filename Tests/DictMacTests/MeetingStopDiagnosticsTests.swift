@@ -3,7 +3,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class MeetingStopDiagnosticsTests: XCTestCase {
+final class MeetingStopDiagnosticsTests: IsolatedTestCase {
   private struct Failure: Error {}
 
   func testMeetingStopReasonsHaveStableDiagnosticValues() {

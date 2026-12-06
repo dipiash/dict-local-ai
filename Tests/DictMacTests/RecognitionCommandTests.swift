@@ -3,7 +3,7 @@ import XCTest
 @testable import DictLocalAI
 
 @MainActor
-final class RecognitionCommandTests: XCTestCase {
+final class RecognitionCommandTests: IsolatedTestCase {
   private let flag = RecognitionArguments.flag
 
   func testNormalLaunchBypassesDevelopmentCommand() {

@@ -6,7 +6,7 @@ import XCTest
   import CoreGraphics
 #endif
 
-final class PanelPlacementTests: XCTestCase {
+final class PanelPlacementTests: IsolatedTestCase {
   func testGrowingPanelStaysAboveDockAndInsideScreen() {
     let visible = CGRect(x: 0, y: 70, width: 1440, height: 800)
     let frame = CGRect(x: 1200, y: -100, width: 500, height: 300)
@@ -28,7 +28,7 @@ final class PanelPlacementTests: XCTestCase {
   }
 }
 
-final class MeetingPanelPlacementTests: XCTestCase {
+final class MeetingPanelPlacementTests: IsolatedTestCase {
   private let visible = CGRect(x: 0, y: 40, width: 1400, height: 860)
 
   func testShowingHiddenPanelUsesBottomCenter() {

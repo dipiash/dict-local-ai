@@ -4,7 +4,7 @@ import XCTest
 @testable import DictLocalAI
 
 @MainActor
-final class TextInsertionTests: XCTestCase {
+final class TextInsertionTests: IsolatedTestCase {
   func testSyntheticPasteIncludesPhysicalCommandModifierEvents() throws {
     let events = try XCTUnwrap(TextInsertion.pasteKeyEvents())
     XCTAssertEqual(events.count, 4)
@@ -49,7 +49,7 @@ private final class CountingProvider: NSObject, NSPasteboardItemDataProvider {
 }
 
 @MainActor
-final class ClipboardPreservationTests: XCTestCase {
+final class ClipboardPreservationTests: IsolatedTestCase {
   private var boards: [NSPasteboard] = []
 
   override func tearDown() {
@@ -206,7 +206,7 @@ final class ClipboardPreservationTests: XCTestCase {
   }
 }
 
-final class ConsecutiveSkippedWindowsTests: XCTestCase {
+final class ConsecutiveSkippedWindowsTests: IsolatedTestCase {
   func testExclusivelyTheFirstWindowOfASeriesIsReportedAndTheEndGivesTheTotal() {
     var run = ConsecutiveSkippedWindows()
     XCTAssertNil(run.end())

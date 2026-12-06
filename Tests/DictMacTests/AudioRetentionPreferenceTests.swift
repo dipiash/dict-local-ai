@@ -2,7 +2,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class AudioRetentionPreferenceTests: XCTestCase {
+final class AudioRetentionPreferenceTests: IsolatedTestCase {
   private func folder() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   }

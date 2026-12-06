@@ -4,7 +4,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class TranscriptPresentationTests: XCTestCase {
+final class TranscriptPresentationTests: IsolatedTestCase {
   func testSpeakerLabelsAndTimecodesInBothLanguages() throws {
     var transcript = FileTranscript(source: "call.wav", duration: 10_800)
     transcript.processedUntil = 3_625.125

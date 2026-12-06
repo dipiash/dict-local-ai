@@ -4,7 +4,7 @@ import XCTest
 @testable import DictLocalAI
 
 @MainActor
-final class UsageTelemetryTests: XCTestCase {
+final class UsageTelemetryTests: IsolatedTestCase {
   func testNavigationAndSettingsEventsActuallyReachTheSessionLog() throws {
     let log = DiagnosticLog.shared
     let logURL = try XCTUnwrap(log.activeLogURL, "Cannot write session log to Library/Logs")

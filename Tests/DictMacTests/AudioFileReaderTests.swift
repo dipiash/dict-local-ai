@@ -4,7 +4,7 @@ import XCTest
 
 @testable import DictLocalAI
 
-final class AudioFileReaderTests: XCTestCase {
+final class AudioFileReaderTests: IsolatedTestCase {
   func testStereoConversionAndShortTail() throws {
     for rate in [44_100.0, 48_000.0] {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(
