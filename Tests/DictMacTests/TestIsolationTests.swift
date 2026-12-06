@@ -91,4 +91,48 @@ final class TestIsolationTests: IsolatedTestCase {
       TestBootstrap.canonical(URL(fileURLWithPath: logs)))
     XCTAssertTrue(PreferencesFactory.make() is JSONPreferences)
   }
+
+  private func runChild(settingUp environment: (inout [String: String]) throws -> Void) throws
+    -> Process
+  {
+    let child = try ChildTest.process(
+      filter: "TestIsolationTests/testEffectiveFoldersAreNotTheLiveOnes")
+    var values = ProcessInfo.processInfo.environment
+    try environment(&values)
+    child.environment = values
+    try child.run()
+    XCTAssertTrue(ChildTest.wait(child, timeout: 180), "The child did not finish")
+    return child
+  }
+
+  func testBareChildWithoutOverridesGetsItsOwnTemporaryFolders() throws {
+    let child = try runChild { values in
+      values.removeValue(forKey: "DICT_DATA_DIR")
+      values.removeValue(forKey: "DICT_LOG_DIR")
+    }
+    XCTAssertEqual(child.terminationStatus, 0)
+  }
+
+  func testChildWithOverridesIntoTheLiveFoldersStopsBeforeOpeningAnything() throws {
+    let root = try temporaryFolder()
+    let dataLink = root.appendingPathComponent("data-link")
+    let logLink = root.appendingPathComponent("log-link")
+    try FileManager.default.createSymbolicLink(
+      at: dataLink, withDestinationURL: TestBootstrap.liveData)
+    try FileManager.default.createSymbolicLink(
+      at: logLink, withDestinationURL: TestBootstrap.liveLogs)
+
+    let viaSymlink = try runChild { values in
+      values["DICT_DATA_DIR"] = dataLink.path
+      values["DICT_LOG_DIR"] = logLink.path
+    }
+    XCTAssertNotEqual(viaSymlink.terminationStatus, 0)
+    XCTAssertEqual(viaSymlink.terminationReason, .uncaughtSignal)
+
+    let subfolder = try runChild { values in
+      values["DICT_DATA_DIR"] = TestBootstrap.liveData.appendingPathComponent("x").path
+      values["DICT_LOG_DIR"] = root.path
+    }
+    XCTAssertEqual(subfolder.terminationReason, .uncaughtSignal)
+  }
 }

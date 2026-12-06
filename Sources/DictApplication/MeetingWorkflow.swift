@@ -35,13 +35,15 @@ public struct SavedMeeting: Identifiable, Sendable {
   }
 }
 
-public protocol MeetingJournalPort: AnyObject {
+public protocol MeetingJournalPort: AnyObject, Sendable {
   var onError: @MainActor @Sendable (Error) -> Void { get set }
   func begin(_ transcript: FileTranscript) -> UUID
   func resumeRecord(_ id: UUID, with transcript: FileTranscript)
   func append(_ segments: [TranscriptSegment], until: Double)
   func replaceSegments(_ segments: [TranscriptSegment])
   func finish(duration: Double, complete: Bool)
+  func linkAudio(_ name: String, to id: UUID) throws
+  func markAudioInProgress(_ name: String, for id: UUID) throws
   func flush()
   func read(_ id: UUID) throws -> FileTranscript?
   func save(_ transcript: FileTranscript, to id: UUID?) throws -> UUID
@@ -163,6 +165,14 @@ public final class MeetingWorkflow {
   public func release() {
     modes.release(lease)
     lease = nil
+  }
+
+  public nonisolated func linkAudio(_ name: String, to id: UUID) throws {
+    try journal.linkAudio(name, to: id)
+  }
+
+  public nonisolated func markAudioInProgress(_ name: String, for id: UUID) throws {
+    try journal.markAudioInProgress(name, for: id)
   }
 
   public func read(_ id: UUID) throws -> FileTranscript? {

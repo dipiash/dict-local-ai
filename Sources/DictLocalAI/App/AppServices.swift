@@ -279,5 +279,6 @@ final class AppServices: ObservableObject {
     meeting.shutdown()
     files.shutdown()
     dictation.shutdown()
+    HistoryAudioFile.finalizeAllBeforeExit(closeAdmission: true)
   }
 }

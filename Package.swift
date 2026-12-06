@@ -33,7 +33,9 @@ var products: [Product] = [.library(name: "DictCore", targets: ["DictCore"])]
       ]))
   products.append(.executable(name: "DictLocalAI", targets: ["DictLocalAI"]))
   targets.append(
-    .testTarget(name: "DictMacTests", dependencies: ["DictLocalAI", "DictApplication", "DictCore"]))
+    .testTarget(
+      name: "DictMacTests",
+      dependencies: ["CSQLite", "DictLocalAI", "DictApplication", "DictCore", "DictStorage"]))
 #endif
 let package = Package(
   name: "DictLocalAI", platforms: [.macOS(.v15)],

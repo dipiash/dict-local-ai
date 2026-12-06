@@ -64,7 +64,7 @@ final class MeetingWorkflowTests: XCTestCase {
 
   private struct TestFailure: Error {}
 
-  private final class Journal: MeetingJournalPort {
+  private final class Journal: MeetingJournalPort, @unchecked Sendable {
     var events = [String]()
     var resumed = [UUID]()
     var onError: @MainActor @Sendable (Error) -> Void = { _ in }
@@ -84,6 +84,8 @@ final class MeetingWorkflowTests: XCTestCase {
     func finish(duration: Double, complete: Bool) {
       events.append("finish:\(duration):\(complete)")
     }
+    func linkAudio(_ name: String, to id: UUID) throws {}
+    func markAudioInProgress(_ name: String, for id: UUID) throws {}
     func flush() { events.append("flush") }
     func read(_ id: UUID) throws -> FileTranscript? { nil }
     func save(_ transcript: FileTranscript, to id: UUID?) throws -> UUID { id ?? UUID() }

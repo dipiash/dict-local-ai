@@ -21,6 +21,15 @@ public protocol RecordingWriter: Sendable {
   func create(
     _ transcript: FileTranscript, category: RecordingCategory, id: UUID, date: Date
   ) throws -> UUID
+  func setAudioReference(id: UUID, name: String) throws
+  func setAudioInProgress(id: UUID, name: String) throws
+  func clearAudioReference(id: UUID) throws
+}
+
+extension RecordingWriter {
+  public func clearAudioReference(id: UUID) throws {}
+  public func setAudioReference(id: UUID, name: String) throws {}
+  public func setAudioInProgress(id: UUID, name: String) throws {}
 }
 
 public struct AudioStorageUsage: Equatable, Sendable {
