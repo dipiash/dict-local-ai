@@ -49,6 +49,7 @@ struct WorkspaceView: View {
     case shortcuts
     case microphone
     case storage
+    case people
     case startup
 
     var title: String {
@@ -59,6 +60,7 @@ struct WorkspaceView: View {
       case .shortcuts: L10n.text("settings.shortcuts")
       case .microphone: L10n.text("settings.microphone")
       case .storage: L10n.text("settings.storage")
+      case .people: L10n.text("settings.people")
       case .startup: L10n.text("settings.startup")
       }
     }
@@ -71,6 +73,7 @@ struct WorkspaceView: View {
       case .shortcuts: "shortcuts"
       case .microphone: "microphone"
       case .storage: "storage"
+      case .people: "people"
       case .startup: "startup"
       }
     }
@@ -83,6 +86,7 @@ struct WorkspaceView: View {
       case .shortcuts: "keyboard"
       case .microphone: "mic"
       case .storage: "externaldrive"
+      case .people: "person.2"
       case .startup: "power"
       }
     }
@@ -441,6 +445,13 @@ struct WorkspaceView: View {
         case .shortcuts: shortcutsSettings
         case .microphone: microphoneSettings
         case .storage: storageSettings
+        case .people:
+          PeopleView(
+            model: controller.people, sampleImport: controller.sampleImport,
+            openModels: {
+              controller.sampleImport.close()
+              settingsTab = .models
+            })
         case .startup: startupSettings
         }
       }

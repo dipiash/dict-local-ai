@@ -26,7 +26,7 @@ jobs:
       - name: Install the current build
         id: install
         run: task install
-      - name: Run navigation, layout, History and Storage checks
+      - name: Run navigation, layout, History, Storage and People checks
         run: task test:ui
       - name: Verify live Secure Input detection
         env:

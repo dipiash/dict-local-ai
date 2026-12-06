@@ -96,11 +96,11 @@ jobs:
           printf '%s\n' "$python_dir/bin" >> "$GITHUB_PATH"
       - name: Check native build, tests and lint
         run: task check
-      - name: Verify the pinned voice model installation
+      - name: Verify the pinned voice model and file enrollment
         env:
           DICT_LIVE_VOICE_MODELS: "1"
         run: |
-          /usr/bin/arch -arm64 swift test --scratch-path .build/apple-silicon --arch arm64 --skip-build --filter 'VoiceModelManifestTests/testLiveInstallVerifiesEveryFile'
+          /usr/bin/arch -arm64 swift test --scratch-path .build/apple-silicon --arch arm64 --skip-build --filter 'VoiceModelManifestTests/testLiveInstallVerifiesEveryFile|VoiceImportRealPathTests/testCleanInstallThenImportOfCleanMixedAndLongFiles'
       - name: Verify localization from DMG
         run: task test:localization
       - name: Check shortcut concurrency with Thread Sanitizer

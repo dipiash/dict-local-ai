@@ -75,6 +75,11 @@ class LocalizationTests(unittest.TestCase):
         for source in sources.rglob("*.swift"):
             text = source.read_text()
             used.update(re.findall(r'(?:L10n\.text|AppFailure|\btext)\(\s*"([^"]+)"', text))
+            alternatives = re.findall(
+                r'L10n\.text\(\s*[\w.!\s]+\?\s*"([^"]+)"\s*:\s*"([^"]+)"', text
+            )
+            for when_true, when_false in alternatives:
+                used.update((when_true, when_false))
         self.assertEqual(set(), used - keys - plural.keys())
 
     def test_english_is_the_bundle_default_and_permission_keys_are_translated(self):
