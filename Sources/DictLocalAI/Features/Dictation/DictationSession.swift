@@ -58,6 +58,8 @@ final class DictationSession: ObservableObject {
   private var observers: [NSObjectProtocol] = []
   private var completionTarget: InsertionTarget?
   private var allowInsertion = true
+  private var pasteSuppressed = false
+  private var holdMode = HoldRecordingMode()
   private var lastWindowUpdate = 0.0
 
   init(
@@ -75,6 +77,7 @@ final class DictationSession: ObservableObject {
     self.services = recognizer
     hotkeys.onStart = { [weak self] in self?.start(handsFree: false) }
     hotkeys.onFinish = { [weak self] in self?.finish() }
+    hotkeys.onFinishWithoutPaste = { [weak self] in self?.finishWithoutPaste() }
     hotkeys.onToggle = { [weak self] in self?.toggle() }
     hotkeys.onCancel = { [weak self] in self?.cancel() }
     hotkeys.isBusy = { [weak self] in self?.phase == .recording || self?.phase == .processing }
@@ -152,6 +155,8 @@ final class DictationSession: ObservableObject {
     session = current
     phase = .processing
     pendingFinish = false
+    pasteSuppressed = false
+    holdMode.started(handsFree: handsFree)
     preparingMicrophone = false
     message = L10n.text("dictation.preparing-to-record")
     lastWindowUpdate = ProcessInfo.processInfo.systemUptime
@@ -206,7 +211,7 @@ final class DictationSession: ObservableObject {
         transcript?.startedAt = Date()
         message = L10n.text("dictation.listening")
         sentSamples = 0
-        allowInsertion = true
+        allowInsertion = !pasteSuppressed
         phase = .recording
         onShowPanel()
         if pendingFinish { finish() }
@@ -250,7 +255,12 @@ final class DictationSession: ObservableObject {
     DiagnosticLog.shared.event(
       "dictation", "hotkey_toggle", "phase=\(phase) handsFree=\(handsFree)")
     if phase == .recording {
-      if handsFree { finish() } else { handsFree = true }
+      if handsFree {
+        finish()
+      } else {
+        handsFree = true
+        holdMode.switchedToHandsFree()
+      }
     } else if phase == .processing, pipeline == nil || preparingMicrophone {
       DiagnosticLog.shared.event("dictation", "cancel_preparation_by_toggle")
       cancel()
@@ -260,6 +270,7 @@ final class DictationSession: ObservableObject {
   }
   private var ticks = 0
   private func tick() {
+    hotkeys.pollSecureInput()
     ticks += 1
     guard phase == .recording, session != nil else { return }
     elapsed = min(
@@ -279,6 +290,13 @@ final class DictationSession: ObservableObject {
     }
     if workflow.shouldFinish(elapsed: elapsed, sampleCount: audio.count) { finish() }
   }
+  private func finishWithoutPaste() {
+    guard holdMode.endsOnRelease else { return }
+    pasteSuppressed = true
+    allowInsertion = false
+    finish()
+  }
+
   func finish() {
     if phase == .processing, pipeline == nil || preparingMicrophone {
       pendingFinish = true
@@ -339,7 +357,9 @@ final class DictationSession: ObservableObject {
         let (outcome, history) = self.workflow.finish(
           completion, saveHistory: self.preferences.saveHistory,
           insert: { text in
-            self.allowInsertion
+            PasteGate.allows(
+              insertionAllowed: self.allowInsertion,
+              secureInputActive: self.hotkeys.secureInputIsOnNow())
               ? TextInsertion.insert(
                 text, target: self.completionTarget,
                 restoreClipboard: self.preferences.restoreClipboard) : .unavailable

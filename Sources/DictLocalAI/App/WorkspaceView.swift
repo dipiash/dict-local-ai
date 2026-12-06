@@ -354,7 +354,13 @@ struct WorkspaceView: View {
               controller.openSystemAudioPrivacy()
             }
           }
-          if controller.accessibilityGranted && !controller.hotkeysReady {
+          if controller.secureInputActive {
+            Text(L10n.text("settings.secure-input-active"))
+          }
+          if controller.accessibilityGranted && controller.hotkeyStatus == .tapDisabled {
+            Text(L10n.text("settings.shortcuts-paused"))
+          }
+          if controller.accessibilityGranted && controller.hotkeyStatus == .tapStopped {
             permissionRow(
               granted: controller.inputMonitoringGranted,
               allowed: L10n.text("settings.input-monitoring-access-granted"),

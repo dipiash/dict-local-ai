@@ -95,6 +95,11 @@ enum TestBootstrap {
   static func run() { _ = once }
 }
 
+extension ShortcutEventTapDriver {
+  static let inert = ShortcutEventTapDriver(
+    create: { _ in nil }, setEnabled: { _, _ in }, isEnabled: { _ in false })
+}
+
 class IsolatedTestCase: XCTestCase {
   override class func setUp() {
     super.setUp()

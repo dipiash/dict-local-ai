@@ -1,10 +1,9 @@
 import AppKit
 
 enum ShortcutAction: Equatable, Sendable {
-  case start, finish, toggle, cancel, unavailable
+  case start, finish, finishWithoutPaste, toggle, cancel, unavailable
 }
 
-/// The fields of a key event that the decision needs, so it can run without the event object.
 struct ShortcutEvent: Sendable {
   /// Tag app-generated events so the shortcut handler ignores them.
   static let appEventTag: Int64 = 0x444C_4149
@@ -108,6 +107,20 @@ final class ShortcutStateMachine: @unchecked Sendable {
     lock.lock()
     clearStateWhileLocked()
     sendActionWhileLocked(.unavailable)
+    lock.unlock()
+  }
+
+  func releaseHidden() {
+    lock.lock()
+    let finishes = started && !ignoreRelease
+    holdTimerToken = nil
+    toggleTimerToken = nil
+    toggleKeyDown = nil
+    holdDown = false
+    leftOptionDown = false
+    started = false
+    ignoreRelease = false
+    if finishes { sendActionWhileLocked(.finishWithoutPaste) }
     lock.unlock()
   }
 

@@ -14,14 +14,14 @@ final class HotkeyTests: IsolatedTestCase {
   }
   @MainActor
   func testOrdinarySpaceRepeatsPassThrough() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     keys.hold = Shortcut(key: 63, modifiers: 0, label: "Fn")
     XCTAssertFalse(keys.handle(.keyDown, event(49, repeatKey: true)))
     XCTAssertFalse(keys.handle(.keyDown, event(0, repeatKey: true)))
   }
   @MainActor
   func testDoubleFnStartsHandsFreeOnlyOnce() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     keys.hold = Shortcut(key: 63, modifiers: 0, label: "Fn")
     let toggled = expectation(description: "double Fn toggles dictation")
     var toggles = 0
@@ -40,7 +40,7 @@ final class HotkeyTests: IsolatedTestCase {
   }
   @MainActor
   func testCancelDoesNotPoisonNextHold() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     keys.hold = Shortcut(key: 63, modifiers: 0, label: "Fn")
     let first = expectation(description: "first hold")
     keys.onStart = { first.fulfill() }
@@ -67,7 +67,7 @@ final class HotkeyTests: IsolatedTestCase {
   }
   @MainActor
   func testSeparateToggleDoesNotPoisonHold() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     keys.hold = Shortcut(key: 63, modifiers: 0, label: "Fn")
     keys.toggle = Shortcut(
       key: 49, modifiers: CGEventFlags.maskControl.rawValue, label: "Ctrl Space")
@@ -85,7 +85,7 @@ final class HotkeyTests: IsolatedTestCase {
     keys.reset()
   }
   func testQuickToggleChordsDoNotStartDictation() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     let toggled = expectation(description: "releasing either key cancels the toggle")
     toggled.isInverted = true
     keys.onToggle = { toggled.fulfill() }
@@ -107,7 +107,7 @@ final class HotkeyTests: IsolatedTestCase {
   }
 
   func testHeldToggleFiresOnceUntilRelease() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     let toggled = expectation(description: "holding Fn and Space toggles dictation")
     var toggles = 0
     keys.onToggle = {
@@ -133,7 +133,7 @@ final class HotkeyTests: IsolatedTestCase {
 
   @MainActor
   func testShutdownCancelsPendingHoldAndAllowsNextHold() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     keys.hold = Shortcut(key: 63, modifiers: 0, label: "Fn")
     let cancelled = expectation(description: "pending hold is cancelled")
     cancelled.isInverted = true
@@ -150,7 +150,7 @@ final class HotkeyTests: IsolatedTestCase {
     keys.reset()
   }
   func testDefaultLeftOptionThenFnStartsAndFinishesOnFnRelease() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     let started = expectation(description: "left Option then Fn")
     keys.onStart = { started.fulfill() }
     let finished = expectation(description: "release finishes dictation")
@@ -166,7 +166,7 @@ final class HotkeyTests: IsolatedTestCase {
   }
 
   func testDefaultFnThenLeftOptionStartsAndFinishesOnOptionRelease() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     let started = expectation(description: "Fn then left Option")
     keys.onStart = { started.fulfill() }
     let finished = expectation(description: "release finishes dictation")
@@ -182,7 +182,7 @@ final class HotkeyTests: IsolatedTestCase {
   }
 
   func testDefaultIgnoresFnAloneAndRightOption() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     let started = expectation(description: "wrong chord does not start")
     started.isInverted = true
     keys.onStart = { started.fulfill() }
@@ -202,7 +202,7 @@ final class HotkeyTests: IsolatedTestCase {
   }
   @MainActor
   func testEscapeConsumesOnlyDuringDictation() async {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     keys.hold = Shortcut(key: 63, modifiers: 0, label: "Fn")
     let cancelled = expectation(description: "Escape cancels active dictation")
     keys.onCancel = { cancelled.fulfill() }

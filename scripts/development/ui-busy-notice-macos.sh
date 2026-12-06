@@ -1,41 +1,51 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "$(uname -s)" != Darwin ]]; then
-  echo "macOS required for native busy-notice test" >&2
-  exit 2
-fi
-APP="${DICT_APP_PATH:-$HOME/Applications/Dict Local AI.app}"
-[[ -d "$APP" ]] || { echo "App not found: $APP" >&2; exit 1; }
-LOG_DIR="${DICT_LOG_DIR:-$HOME/Library/Logs/Dict Local AI}"
-open "$APP"
-sleep 2
-# Grant Accessibility to Terminal first. The test starts a real meeting and stops it.
-PID="$(osascript -e 'tell application "System Events" to unix id of process "Dict Local AI"')"
-LOG_FILE="$(find "$LOG_DIR" -maxdepth 1 -name "session-*-$PID.log" | head -1)"
-[[ -n "$LOG_FILE" ]] || { echo "No session log for pid $PID in $LOG_DIR" >&2; exit 1; }
-count_rejected() { grep -c 'dictation start_rejected.*busy=meeting' "$LOG_FILE" || true; }
+cd "$(dirname "$0")"
+# shellcheck source=/dev/null
+source ./ui-data-dir-lib.sh
+# shellcheck disable=SC2034
+UI_SEED_MODELS=1
+ui_start
+ui_wait_for_models ultra nemotron
+LOG_FILE="$UI_LOG_FILE"
+count_rejected() { grep -c '\[dictation\] start_rejected.*busy=meeting' "$LOG_FILE" || true; }
 BEFORE="$(count_rejected)"
 
-osascript <<'APPLESCRIPT'
-on panelWindow()
+ui_osascript <<'APPLESCRIPT'
+-- SwiftUI buttons have no AXTitle, so the panel is the window that holds the finish button's identifier.
+on panelFinish()
   tell application "System Events"
-    tell process "Dict Local AI"
-      repeat with w in windows
+    tell (first process whose unix id is uiPid)
+      -- "entire contents" works only when stored in a variable first, as in findById.
+      repeat with i from 1 to (count of windows)
+        set w to window i
         try
-          if (count of (buttons of w whose name is "Finish" or name is "Завершить")) > 0 then return w
+          set els to entire contents of w
+          repeat with uiItem in els
+            try
+              if (value of attribute "AXIdentifier" of uiItem) is "meeting-panel-finish" then return {w, uiItem}
+            end try
+          end repeat
         end try
       end repeat
     end tell
   end tell
   return missing value
+end panelFinish
+
+on panelWindow()
+  set found to my panelFinish()
+  if found is missing value then return missing value
+  return item 1 of found
 end panelWindow
 
 on panelHasNotice()
   set w to my panelWindow()
   if w is missing value then return false
   tell application "System Events"
-    tell process "Dict Local AI"
-      repeat with t in (static texts of w)
+    tell (first process whose unix id is uiPid)
+      set els to entire contents of w
+      repeat with t in els
         try
           set s to value of t as text
           if s contains "Dictation is not available" or s contains "диктовка недоступна" then return true
@@ -48,24 +58,22 @@ end panelHasNotice
 
 on bottomEdge(w)
   tell application "System Events"
-    tell process "Dict Local AI"
-      return (item 2 of (position of w)) + (item 2 of (size of w))
+    tell (first process whose unix id is uiPid)
+      set p to position of w
+      set z to size of w
+      return (item 2 of p) + (item 2 of z)
     end tell
   end tell
 end bottomEdge
 
 on finishMeeting()
-  set w to my panelWindow()
-  if w is missing value then return
-  tell application "System Events"
-    tell process "Dict Local AI"
-      click (first button of w whose name is "Finish" or name is "Завершить")
-    end tell
-  end tell
+  set found to my panelFinish()
+  if found is missing value then return
+  tell application "System Events" to click (item 2 of found)
 end finishMeeting
 
 tell application "System Events"
-  tell process "Dict Local AI"
+  tell (first process whose unix id is uiPid)
     set frontmost to true
     if (count of windows) < 1 then error "No workspace window"
   end tell
@@ -74,21 +82,12 @@ if my panelWindow() is not missing value then error "A meeting is already runnin
 
 -- 1. Start a meeting from the Meetings tab.
 tell application "System Events"
+  my requireFront()
   keystroke "3" using {command down}
   delay 1
-  tell process "Dict Local AI"
-    set startButton to missing value
-    repeat with uiItem in (entire contents of window "Dict Local AI")
-      try
-        if role of uiItem is "AXButton" and (name of uiItem is "Start Meeting" or name of uiItem is "Начать встречу") then
-          set startButton to uiItem
-          exit repeat
-        end if
-      end try
-    end repeat
-  end tell
 end tell
-if startButton is missing value then error "Start Meeting button not found (models not ready, or a meeting is running)"
+-- SwiftUI buttons have no AXTitle, so find the button by its identifier; the new section can take a few seconds.
+set startButton to my waitById("meeting-start", 20)
 tell application "System Events" to click startButton
 
 try
@@ -106,7 +105,7 @@ try
   -- 2. Drag the panel to another place and remember where it is.
   set w to my panelWindow()
   tell application "System Events"
-    tell process "Dict Local AI"
+    tell (first process whose unix id is uiPid)
       set oldPos to position of w
       set newX to (item 1 of oldPos)
       if newX > 400 then
@@ -126,12 +125,12 @@ try
   delay 0.5
   set w to my panelWindow()
   set movedBottom to my bottomEdge(w)
-  tell application "System Events" to tell process "Dict Local AI" to set movedPos to position of w
+  tell application "System Events" to tell (first process whose unix id is uiPid) to set movedPos to position of w
   if (item 1 of movedPos) is (item 1 of oldPos) and (item 2 of movedPos) is (item 2 of oldPos) then error "Panel did not move"
 
   -- 3. Dictation attempt through the menu bar item (no Fn needed).
   tell application "System Events"
-    tell process "Dict Local AI"
+    tell (first process whose unix id is uiPid)
       click menu bar item 1 of menu bar 2
       click (first menu item of menu 1 of menu bar item 1 of menu bar 2 whose name is "Hands-free Recording" or name is "Запись без удержания")
     end tell
@@ -152,7 +151,8 @@ try
   set noticeBottom to my bottomEdge(w)
   set drift to noticeBottom - movedBottom
   if drift < 0 then set drift to -drift
-  if drift > 2 then error "Panel bottom edge moved by " & drift & " pt when the notice appeared"
+  tell application "System Events" to tell (first process whose unix id is uiPid) to set noticeFrame to {position of w, size of w}
+  if drift > 2 then error "Panel bottom edge moved by " & drift & " pt when the notice appeared (moved to " & (movedPos as text) & ", bottom before " & movedBottom & ", with notice " & (noticeFrame as text) & ")"
   repeat while ((current date) - clickedAt) < 5
     delay 0.2
   end repeat
@@ -169,9 +169,8 @@ APPLESCRIPT
 
 AFTER="$(count_rejected)"
 if [[ "$AFTER" -le "$BEFORE" ]]; then
-  echo "FAIL: no 'dictation start_rejected ... busy=meeting' line in $LOG_FILE" >&2
-  exit 1
+  ui_fail "no 'dictation start_rejected ... busy=meeting' line in $LOG_FILE"
 fi
 echo "PASS: busy notice shown, panel kept its place, notice went away, log line present"
 echo "NOTE: tray menu was used instead of the Fn key, so the hotkey path itself is not verified"
-echo "NOTE: the test meeting may remain in History; delete it there if you do not need it"
+echo "NOTE: the test meeting is saved only in the temp data folder, which is removed after a pass"

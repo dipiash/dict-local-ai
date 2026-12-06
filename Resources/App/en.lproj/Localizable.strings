@@ -401,3 +401,5 @@
 "settings.logs" = "Logs";
 "settings.open-logs" = "Open logs folder";
 "settings.open-logs-hint" = "Logs have events only, no text of your recordings.";
+"settings.shortcuts-paused" = "macOS has paused shortcuts. The app will attempt to re-enable them.";
+"settings.secure-input-active" = "Secure Input is active. Shortcuts may be unavailable until it is disabled.";

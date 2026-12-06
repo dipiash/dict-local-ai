@@ -6,7 +6,6 @@ struct ShortcutEventTapDriver: Sendable {
   var create: @Sendable (UnsafeMutableRawPointer) -> CFMachPort?
   var setEnabled: @Sendable (CFMachPort, Bool) -> Void
   var isEnabled: @Sendable (CFMachPort) -> Bool
-
   static let system = ShortcutEventTapDriver(
     create: { owner in
       let mask =
@@ -40,7 +39,7 @@ final class ShortcutEventTap: @unchecked Sendable {
 
   init(
     decide: @escaping Decide, disabled: @escaping @Sendable () -> Void,
-    driver: ShortcutEventTapDriver = .system
+    driver: ShortcutEventTapDriver
   ) {
     self.decide = decide
     self.disabled = disabled

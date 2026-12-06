@@ -8,7 +8,11 @@ final class AppServices: ObservableObject {
   let preferences = Preferences(storage: PreferencesFactory.make())
   let history = HistoryStore(
     history: RecordingHistory(repository: { try RecordingDatabase.require() }))
-  let hotkeys = Hotkeys()
+  let hotkeys: Hotkeys
+
+  init(hotkeys: Hotkeys = Hotkeys(tapDriver: .system)) {
+    self.hotkeys = hotkeys
+  }
   let modes = ModeCoordinator()
   private let recognizer = RecognitionService()
   @Published private(set) var ready = false
@@ -63,6 +67,8 @@ final class AppServices: ObservableObject {
   }
 
   @Published var hotkeysReady = false
+  @Published private(set) var hotkeyStatus = HotkeyStatus.tapStopped
+  @Published private(set) var secureInputActive = false
   @Published private(set) var microphoneStatus = SystemPermissions.microphone
   @Published private(set) var accessibilityGranted = SystemPermissions.accessibility
   @Published private(set) var accessibilityRequested = false
@@ -227,9 +233,8 @@ final class AppServices: ObservableObject {
   func refreshPermissions() {
     let previous = (
       microphoneStatus, accessibilityGranted,
-      inputMonitoringGranted, hotkeysReady
+      inputMonitoringGranted, hotkeysReady, secureInputActive, hotkeyStatus
     )
-    // macOS has no single change event for these permissions.
     let microphone = SystemPermissions.microphone
     if microphoneStatus != microphone { microphoneStatus = microphone }
     let accessibility = SystemPermissions.accessibility
@@ -250,18 +255,25 @@ final class AppServices: ObservableObject {
       keysReady = hotkeys.install()
     }
     if hotkeysReady != keysReady { hotkeysReady = keysReady }
+    hotkeys.pollSecureInput()
+    let secureInput = hotkeys.secureInputStatus.active
+    if secureInputActive != secureInput { secureInputActive = secureInput }
+    let status = hotkeys.status
+    if hotkeyStatus != status { hotkeyStatus = status }
     let changed =
       previous.0 != microphoneStatus || previous.1 != accessibilityGranted
       || previous.2 != inputMonitoringGranted || previous.3 != hotkeysReady
+      || previous.4 != secureInputActive || previous.5 != hotkeyStatus
     if !didLogInitialPermissions || changed {
       let event = didLogInitialPermissions ? "changed" : "initial"
       didLogInitialPermissions = true
       DiagnosticLog.shared.event(
         "permissions", event,
-        "mic=\(microphoneStatus.rawValue) ax=\(accessibilityGranted) system_audio=not_queryable input=\(inputMonitoringGranted) hotkeys=\(hotkeysReady)"
+        "mic=\(microphoneStatus.rawValue) ax=\(accessibilityGranted) system_audio=not_queryable input=\(inputMonitoringGranted) hotkeys=\(hotkeysReady) hotkey_status=\(hotkeyStatus.logValue) secure_input=\(secureInputActive ? "active" : "inactive")"
       )
     }
   }
+
   func shutdown() {
     history.audio.stop()
     meeting.shutdown()
