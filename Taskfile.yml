@@ -129,6 +129,10 @@ tasks:
   logs:open:
     desc: Open local logs in Finder
     cmds: ['open "$HOME/Library/Logs/Dict Local AI"']
+  support:bundle:
+    desc: "Review a redacted support-bundle preview; then task support:bundle -- --pack SNAPSHOT --sha256 HASH writes the ZIP"
+    cmds:
+      - python3 scripts/development/support-bundle.py {{.CLI_ARGS}}
   logs:tail:
     desc: Show recent events from the active log
     cmds:
