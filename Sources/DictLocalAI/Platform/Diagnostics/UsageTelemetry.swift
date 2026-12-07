@@ -23,7 +23,7 @@ enum UsageTelemetry {
     case toggleSidebar, changeSettingsTab, toggleSetup, refreshMicrophones
     case captureHoldShortcut, captureToggleShortcut, restoreShortcuts
     case toggleEnabled, toggleHistory, toggleHistoryPlayback, toggleClipboardRestore
-    case selectMicrophone, setHoldShortcut, setToggleShortcut
+    case selectMicrophone, toggleOwnVoice, setHoldShortcut, setToggleShortcut
     case selectMeetingSource, startHandsFree, openLastDictation, quit
     case manualCopy, dismissResult, openPrivacySettings, copyResultToEditor, clearScratchpad
     case retryDictation, cancelDictation, stopDictation

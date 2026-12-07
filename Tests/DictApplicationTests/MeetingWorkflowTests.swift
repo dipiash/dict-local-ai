@@ -41,7 +41,7 @@ final class MeetingWorkflowTests: XCTestCase {
     XCTAssertEqual(
       journal.events,
       [
-        "begin", "append", "finish:3.0:false", "resume", "replace", "finish:4.0:true", "flush",
+        "begin", "append", "finish:3.0:false", "resume", "replace", "finish:4.0:true",
       ])
   }
 
@@ -62,11 +62,42 @@ final class MeetingWorkflowTests: XCTestCase {
     XCTAssertNil(workflow.stop(state: .finishing, reason: .requested))
   }
 
+  @MainActor
+  func testAudioLinkGoesToTheJournalForTheGivenRecord() async throws {
+    let journal = Journal()
+    let workflow = MeetingWorkflow(modes: ModeCoordinator(), journal: journal)
+    let id = UUID()
+    try workflow.linkAudio("a.m4a", to: id)
+    XCTAssertEqual(journal.linked, ["\(id.uuidString):a.m4a"])
+  }
+
+  @MainActor
+  func testOwnVoiceFileIsLinkedBesideTheSystemFile() async throws {
+    let journal = Journal()
+    let workflow = MeetingWorkflow(modes: ModeCoordinator(), journal: journal)
+    let id = UUID()
+    try workflow.linkAudio("a.m4a", to: id)
+    try workflow.linkOwnVoiceAudio("b.m4a", to: id)
+    XCTAssertEqual(journal.linked, ["\(id.uuidString):a.m4a", "\(id.uuidString):own:b.m4a"])
+  }
+
   private struct TestFailure: Error {}
+
+  @MainActor
+  func testSavedCompleteIsTheResultOfTheFinalWriteOfThatRecord() async {
+    let journal = Journal()
+    let workflow = MeetingWorkflow(modes: ModeCoordinator(), journal: journal)
+    let id = UUID()
+    XCTAssertFalse(workflow.isSavedComplete(id), "no final write yet")
+    journal.finished = [id]
+    XCTAssertTrue(workflow.isSavedComplete(id))
+    XCTAssertFalse(workflow.isSavedComplete(UUID()), "another record")
+  }
 
   private final class Journal: MeetingJournalPort, @unchecked Sendable {
     var events = [String]()
     var resumed = [UUID]()
+    var linked = [String]()
     var onError: @MainActor @Sendable (Error) -> Void = { _ in }
 
     func begin(_ transcript: FileTranscript) -> UUID {
@@ -80,13 +111,20 @@ final class MeetingWorkflowTests: XCTestCase {
     }
 
     func append(_ segments: [TranscriptSegment], until: Double) { events.append("append") }
-    func replaceSegments(_ segments: [TranscriptSegment]) { events.append("replace") }
+    func replaceSegments(_ segments: [TranscriptSegment], recognition: SavedRecognition?) {
+      events.append("replace")
+    }
     func finish(duration: Double, complete: Bool) {
       events.append("finish:\(duration):\(complete)")
     }
-    func linkAudio(_ name: String, to id: UUID) throws {}
-    func markAudioInProgress(_ name: String, for id: UUID) throws {}
+    func linkAudio(_ name: String, to id: UUID) throws { linked.append("\(id.uuidString):\(name)") }
+    func linkOwnVoiceAudio(_ name: String, to id: UUID) throws {
+      linked.append("\(id.uuidString):own:\(name)")
+    }
+    func unlinkAudio(of id: UUID) throws { linked.append("\(id.uuidString):unlinked") }
     func flush() { events.append("flush") }
+    var finished: Set<UUID> = []
+    func takeCompleteFinish(_ id: UUID) -> Bool { finished.remove(id) != nil }
     func read(_ id: UUID) throws -> FileTranscript? { nil }
     func save(_ transcript: FileTranscript, to id: UUID?) throws -> UUID { id ?? UUID() }
     func delete(_ id: UUID) throws {}

@@ -7,6 +7,7 @@ protocol PreferencesStorage: AnyObject {
   var saveAudio: Bool { get set }
   var restoreClipboard: Bool { get set }
   var nameSpeakersAutomatically: Bool { get set }
+  var recordOwnVoice: Bool { get set }
   var microphone: String { get set }
   var hold: Shortcut { get set }
   var toggle: Shortcut { get set }
@@ -20,6 +21,7 @@ final class UserDefaultsPreferences: PreferencesStorage {
     self.defaults = defaults
     defaults.register(defaults: [
       "enabled": true, "history": true, "historyAudio": true, "restoreClipboard": true,
+      "recordOwnVoice": true,
     ])
   }
 
@@ -46,6 +48,11 @@ final class UserDefaultsPreferences: PreferencesStorage {
   var nameSpeakersAutomatically: Bool {
     get { defaults.bool(forKey: "nameSpeakersAutomatically") }
     set { defaults.set(newValue, forKey: "nameSpeakersAutomatically") }
+  }
+
+  var recordOwnVoice: Bool {
+    get { defaults.bool(forKey: "recordOwnVoice") }
+    set { defaults.set(newValue, forKey: "recordOwnVoice") }
   }
 
   var microphone: String {

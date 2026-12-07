@@ -210,7 +210,7 @@ struct HistoryView: View {
                       ? nil
                       : { start in
                         if let id = store.draftID {
-                          playHistoryAudio(id: id, audioFile: document.audioFile, from: start)
+                          playHistoryAudio(id: id, document: document, from: start)
                         }
                       },
                     profileNames: speakerLinks.profileNames(
@@ -259,7 +259,11 @@ struct HistoryView: View {
         jump: { delta in
           guard let id = store.draftID, let document = store.draftDocument else { return }
           let target = store.audio.position + delta
-          do { try store.audio.seek(id: id, audioFile: document.audioFile, to: target) } catch {
+          do {
+            try store.audio.seek(
+              id: id, audioFile: document.audioFile,
+              microphone: HistoryMicrophoneTrack(document: document), to: target)
+          } catch {
             notice = L10n.text("history.could-not-play", L10n.error(error))
           }
         })
@@ -345,7 +349,7 @@ struct HistoryView: View {
       let playing = store.audio.isPlaying(id)
       let title = playing ? L10n.text("history.stop") : L10n.text("history.listen")
       Button {
-        toggleHistoryPlayback(id: id, audioFile: document.audioFile)
+        toggleHistoryPlayback(id: id, document: document)
       } label: {
         Label(title, systemImage: playing ? "stop.fill" : "play.fill")
       }
@@ -363,7 +367,11 @@ struct HistoryView: View {
       HistoryPlaybackSlider(
         player: store.audio, id: id, recordDuration: document.duration, compact: compact
       ) { time in
-        do { try store.audio.seek(id: id, audioFile: document.audioFile, to: time) } catch {
+        do {
+          try store.audio.seek(
+            id: id, audioFile: document.audioFile,
+            microphone: HistoryMicrophoneTrack(document: document), to: time)
+        } catch {
           notice = L10n.text("history.could-not-play", L10n.error(error))
         }
       }
@@ -430,14 +438,22 @@ struct HistoryView: View {
     applyHistoryChange(pendingChange)
   }
 
-  private func toggleHistoryPlayback(id: UUID, audioFile: String?) {
-    do { try store.audio.toggle(id: id, audioFile: audioFile) } catch {
+  private func toggleHistoryPlayback(id: UUID, document: FileTranscript) {
+    do {
+      try store.audio.toggle(
+        id: id, audioFile: document.audioFile,
+        microphone: HistoryMicrophoneTrack(document: document))
+    } catch {
       notice = L10n.text("history.could-not-play", L10n.error(error))
     }
   }
 
-  private func playHistoryAudio(id: UUID, audioFile: String?, from time: Double) {
-    do { try store.audio.play(id: id, audioFile: audioFile, from: time) } catch {
+  private func playHistoryAudio(id: UUID, document: FileTranscript, from time: Double) {
+    do {
+      try store.audio.play(
+        id: id, audioFile: document.audioFile,
+        microphone: HistoryMicrophoneTrack(document: document), from: time)
+    } catch {
       notice = L10n.text("history.could-not-play", L10n.error(error))
     }
   }

@@ -384,7 +384,7 @@
 "transcript.confirm-name" = "Confirm Name “%@”";
 "transcript.diagnostics-json" = "Diagnostics JSON…";
 "transcript.microphone" = " · Microphone";
-"transcript.microphone-speaker" = "Microphone · Speaker %@";
+"transcript.microphone-speaker" = "Mic %@";
 "transcript.new-speaker" = "New Speaker";
 "transcript.save-changes" = "Save Changes";
 "transcript.segment-text" = "Segment Text";
@@ -528,3 +528,6 @@
 "speaker-link.link-chosen" = "Link";
 "speaker-link.error-partial" = "Created the profile %@ without a link. Select it from the list to link it.";
 "speaker-link.deleted-person" = "Deleted profile";
+"settings.meetings" = "Meetings";
+"settings.record-my-voice-in-meetings" = "Record my voice in meetings";
+"settings.record-my-voice-in-meetings-hint" = "Capture your microphone alongside system audio and label your speech “Me”. Repeated words from other participants are omitted. Microphone permission is required. When Bluetooth headphones are connected, capture uses the built-in microphone to keep the headphones in music mode.";

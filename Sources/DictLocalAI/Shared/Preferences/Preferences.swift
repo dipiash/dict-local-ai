@@ -39,6 +39,15 @@ final class Preferences: ObservableObject {
     didSet { storage.nameSpeakersAutomatically = nameSpeakersAutomatically }
   }
 
+  @Published var recordOwnVoice: Bool {
+    didSet {
+      storage.recordOwnVoice = recordOwnVoice
+      if oldValue != recordOwnVoice {
+        UsageTelemetry.action(.settings, .toggleOwnVoice, value: recordOwnVoice)
+      }
+    }
+  }
+
   @Published var microphone: String {
     didSet {
       storage.microphone = microphone
@@ -70,6 +79,7 @@ final class Preferences: ObservableObject {
     saveAudio = storage.saveAudio
     restoreClipboard = storage.restoreClipboard
     microphone = storage.microphone
+    recordOwnVoice = storage.recordOwnVoice
     nameSpeakersAutomatically = storage.nameSpeakersAutomatically
     hold = storage.hold
     toggle = storage.toggle

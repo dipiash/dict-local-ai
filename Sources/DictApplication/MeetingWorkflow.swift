@@ -5,6 +5,9 @@ public protocol MeetingCapturing: AnyObject, Sendable {
   @MainActor var onSamples: @Sendable ([Float], TimeInterval) -> Void { get set }
   @MainActor var onFailure: @MainActor @Sendable (String) -> Void { get set }
   @MainActor var onSystemAudioDetected: @MainActor @Sendable () -> Void { get set }
+  @MainActor var ownVoiceMicrophone: String? { get set }
+  @MainActor var onOwnVoiceSamples: @Sendable ([Float], TimeInterval) -> Void { get set }
+  @MainActor var onOwnVoiceFailure: @MainActor @Sendable (String) -> Void { get set }
   @MainActor func start() async throws
   @MainActor func stop() async
 }
@@ -20,6 +23,11 @@ public protocol MeetingRecognizing: Sendable {
     onUpdate: @escaping @MainActor @Sendable ([TranscriptSegment], Double) -> Void,
     onFailure: @escaping @MainActor @Sendable (Error) -> Void,
     onFinalize: @escaping @MainActor @Sendable ([TranscriptSegment], DiarizationAudit) -> Void
+  ) async throws -> any MeetingRecognizingPipeline
+  func makeOwnVoicePipeline(
+    onUpdate: @escaping @MainActor @Sendable ([TranscriptSegment], Double) -> Void,
+    onFailure: @escaping @MainActor @Sendable (Error) -> Void,
+    onFinalize: @escaping @MainActor @Sendable (MicrophoneSpeakers.Final) -> Void
   ) async throws -> any MeetingRecognizingPipeline
 }
 
@@ -39,16 +47,26 @@ public protocol MeetingJournalPort: AnyObject, Sendable {
   var onError: @MainActor @Sendable (Error) -> Void { get set }
   func begin(_ transcript: FileTranscript) -> UUID
   func resumeRecord(_ id: UUID, with transcript: FileTranscript)
+  func beginRetry(_ id: UUID, with transcript: FileTranscript)
   func append(_ segments: [TranscriptSegment], until: Double)
-  func replaceSegments(_ segments: [TranscriptSegment])
+  func replaceSegments(_ segments: [TranscriptSegment], recognition: SavedRecognition?)
   func finish(duration: Double, complete: Bool)
   func linkAudio(_ name: String, to id: UUID) throws
-  func markAudioInProgress(_ name: String, for id: UUID) throws
+  func linkOwnVoiceAudio(_ name: String, to id: UUID) throws
+  func unlinkAudio(of id: UUID) throws
   func flush()
   func read(_ id: UUID) throws -> FileTranscript?
   func save(_ transcript: FileTranscript, to id: UUID?) throws -> UUID
   func delete(_ id: UUID) throws
   func deleteAll() throws
+  func takeCompleteFinish(_ id: UUID) -> Bool
+}
+
+extension MeetingJournalPort {
+  public func takeCompleteFinish(_ id: UUID) -> Bool { false }
+  public func beginRetry(_ id: UUID, with transcript: FileTranscript) {
+    resumeRecord(id, with: transcript)
+  }
 }
 
 @MainActor
@@ -144,10 +162,13 @@ public final class MeetingWorkflow {
     if journalActive { journal.append(segments, until: until) }
   }
 
-  public func replaceSegments(_ segments: [TranscriptSegment], in transcript: inout FileTranscript?)
-  {
+  public func replaceSegments(
+    _ segments: [TranscriptSegment], recognition: SavedRecognition? = nil,
+    in transcript: inout FileTranscript?
+  ) {
     transcript?.segments = segments
-    if journalActive { journal.replaceSegments(segments) }
+    transcript?.recognition = recognition
+    if journalActive { journal.replaceSegments(segments, recognition: recognition) }
   }
 
   public func finalize(
@@ -159,20 +180,23 @@ public final class MeetingWorkflow {
     transcript?.segments.sort { $0.start < $1.start }
     transcript?.suggestNames()
     closeJournal(duration: transcript?.duration ?? 0, complete: reason.isComplete)
-    journal.flush()
-  }
-
-  public func release() {
-    modes.release(lease)
-    lease = nil
   }
 
   public nonisolated func linkAudio(_ name: String, to id: UUID) throws {
     try journal.linkAudio(name, to: id)
   }
 
-  public nonisolated func markAudioInProgress(_ name: String, for id: UUID) throws {
-    try journal.markAudioInProgress(name, for: id)
+  public nonisolated func linkOwnVoiceAudio(_ name: String, to id: UUID) throws {
+    try journal.linkOwnVoiceAudio(name, to: id)
+  }
+
+  public nonisolated func isSavedComplete(_ id: UUID) -> Bool {
+    journal.takeCompleteFinish(id)
+  }
+
+  public func release() {
+    modes.release(lease)
+    lease = nil
   }
 
   public func read(_ id: UUID) throws -> FileTranscript? {
@@ -191,8 +215,12 @@ public final class MeetingWorkflow {
     try journal.deleteAll()
   }
 
-  public func shutdown(elapsed: Int) {
+  public func prepareShutdown(elapsed: Int) {
     closeJournal(duration: Double(elapsed), complete: false)
+  }
+
+  public func shutdown(elapsed: Int) {
+    prepareShutdown(elapsed: elapsed)
     journal.flush()
   }
 

@@ -571,6 +571,14 @@ struct WorkspaceView: View {
           microphones = AudioCapture.microphones()
         }
       }
+      SettingsSection(L10n.text("settings.meetings")) {
+        SettingsToggleRow(
+          title: L10n.text("settings.record-my-voice-in-meetings"),
+          isOn: $preferences.recordOwnVoice
+        )
+        Text(L10n.text("settings.record-my-voice-in-meetings-hint"))
+          .font(AppStyle.caption).foregroundStyle(.secondary)
+      }
     }
   }
 

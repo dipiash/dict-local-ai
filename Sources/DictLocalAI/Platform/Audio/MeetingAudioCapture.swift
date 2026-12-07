@@ -17,6 +17,13 @@ final class MeetingAudioCapture {
     get { processor.state.withLock { $0.onSystemAudioDetected } }
     set { processor.state.withLock { $0.onSystemAudioDetected = newValue } }
   }
+  var ownVoiceMicrophone: String?
+  var onOwnVoiceSamples: @Sendable ([Float], TimeInterval) -> Void {
+    get { ownVoice.onSamples }
+    set { ownVoice.onSamples = newValue }
+  }
+  var onOwnVoiceFailure: @MainActor @Sendable (String) -> Void = { _ in }
+  private let ownVoice = MeetingMicrophoneCapture()
   private var systemTap: SystemAudioTapCapture?
   private var generation = 0
 
@@ -44,6 +51,18 @@ final class MeetingAudioCapture {
       if generation == current { await stopResources() }
       throw error
     }
+    startOwnVoice(origin: origin)
+  }
+
+  private func startOwnVoice(origin: Double) {
+    guard let preferred = ownVoiceMicrophone else { return }
+    let report = onOwnVoiceFailure
+    ownVoice.onFailure = { message in Task { @MainActor in report(message) } }
+    do { try ownVoice.start(origin: origin, preferred: preferred) } catch {
+      DiagnosticLog.shared.event(
+        "meeting", "own_voice_not_started", "reason=\(MicrophoneChoice.reason(of: error))")
+      report(L10n.error(error))
+    }
   }
 
   func stop() async {
@@ -56,6 +75,7 @@ final class MeetingAudioCapture {
       $0.accepted = false
       $0.converter = nil
     }
+    ownVoice.stop()
     let oldTap = systemTap
     systemTap = nil
     if let oldTap { await oldTap.stop() }

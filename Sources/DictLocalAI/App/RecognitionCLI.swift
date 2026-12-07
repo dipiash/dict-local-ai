@@ -12,18 +12,21 @@ struct RecognitionOptions: Equatable {
   let input: String
   let mode: RecognitionMode
   let output: String
+  var microphoneAudio: String? = nil
 }
 
 enum RecognitionCommand: Equatable {
   case help
   case run(RecognitionOptions)
+  case mixPlayback(PlaybackMixOptions)
   case invalid(String)
 }
 
 enum RecognitionArguments {
   static let flag = "--recognize-audio"
+  static let mixFlag = "--mix-playback-audio"
   static let usage = """
-    Usage: DictLocalAI --recognize-audio <audio-file> --recognition-mode file|meeting --report-json <json-file>
+    Usage: DictLocalAI --recognize-audio <audio-file> --recognition-mode file|meeting --report-json <json-file> [--microphone-audio <audio-file>]
            DictLocalAI --recognize-audio --help
 
     Runs the same recognition code as the app without windows and writes one JSON file.
@@ -32,21 +35,29 @@ enum RecognitionArguments {
 
   // Leave normal launches to AppKit when the command flag is absent.
   static func parse(_ arguments: [String]) -> RecognitionCommand? {
+    if let index = arguments.firstIndex(of: mixFlag) {
+      return PlaybackMixOptions.parse(Array(arguments[(index + 1)...]))
+    }
     guard let index = arguments.firstIndex(of: flag) else { return nil }
     var rest = Array(arguments[(index + 1)...])
     if rest.contains("--help") { return .help }
     var input: String?
     var mode: String?
     var output: String?
+    var microphone: String?
     while !rest.isEmpty {
       let item = rest.removeFirst()
       switch item {
-      case "--recognition-mode", "--report-json":
+      case "--recognition-mode", "--report-json", "--microphone-audio":
         guard let value = rest.first, !value.hasPrefix("--") else {
           return .invalid("Missing value for \(item).")
         }
         rest.removeFirst()
-        if item == "--recognition-mode" { mode = value } else { output = value }
+        switch item {
+        case "--recognition-mode": mode = value
+        case "--microphone-audio": microphone = value
+        default: output = value
+        }
       default:
         if item.hasPrefix("--") { return .invalid("Unknown option \(item).") }
         guard input == nil else { return .invalid("Only one input file is allowed.") }
@@ -59,7 +70,12 @@ enum RecognitionArguments {
       return .invalid("Unknown mode \(mode). Use file or meeting.")
     }
     guard let output else { return .invalid("--report-json is required.") }
-    return .run(RecognitionOptions(input: input, mode: parsedMode, output: output))
+    guard parsedMode == .meeting || microphone == nil else {
+      return .invalid("--microphone-audio requires meeting mode.")
+    }
+    return .run(
+      RecognitionOptions(
+        input: input, mode: parsedMode, output: output, microphoneAudio: microphone))
   }
 }
 
@@ -114,6 +130,7 @@ struct RecognitionReport: Encodable {
   var hardware = RecognitionHardware.current()
   var segments: [Segment] = []
   var words: [Word] = []
+  var warnings: [String] = []
   var timings: [String: RecognitionTimingValue] = [:]
   var errors: [String] = []
 
@@ -166,6 +183,9 @@ enum RecognitionCommandRunner {
     case .invalid(let message):
       FileHandle.standardError.write(Data("\(message)\n\n\(RecognitionArguments.usage)\n".utf8))
       exit(RecognitionExitStatus.arguments)
+    case .mixPlayback(let options):
+      Task { @MainActor in exit(await PlaybackMixRunner.run(options)) }
+      dispatchMain()
     case .run(let options):
       // Keep measurement logs out of the app's own log folder; a folder set by the caller wins.
       setenv(
@@ -200,7 +220,8 @@ enum RecognitionCommandRunner {
       case .file:
         try await transcribeFile(inputURL, with: recognizer, report: &report)
       case .meeting:
-        try await transcribeMeeting(inputURL, with: recognizer, report: &report)
+        try await transcribeMeeting(
+          inputURL, microphone: options.microphoneAudio, with: recognizer, report: &report)
       }
       report.timings["total"] = .seconds(ProcessInfo.processInfo.systemUptime - started)
       try write(report, to: options.output)
@@ -285,48 +306,40 @@ enum RecognitionCommandRunner {
   }
 
   private static func transcribeMeeting(
-    _ url: URL, with recognizer: RecognitionService, report: inout RecognitionReport
+    _ url: URL, microphone: String?, with recognizer: RecognitionService,
+    report: inout RecognitionReport
   ) async throws {
     let collector = MeetingTranscriptCollector()
-    let pipeline = try await recognizer.makePipeline(
-      onUpdate: { _, _ in },
-      onFailure: { collector.failure = $0 },
+    let tracks = try await MeetingTracks.make(
+      recognizer: recognizer, withOwnVoice: microphone != nil,
+      onUpdate: { _, _ in }, onFailure: { collector.failure = $0 },
       onFinalize: { collector.final = ($0, $1) })
-    let session = RecognitionSession()
-    let reader = try AudioFileReader(url: url)
-    let rate = AudioWindow.sampleRate
-    let feedStarted = ProcessInfo.processInfo.systemUptime
-    var chunkStart = 0
-    feeding: while chunkStart < reader.sampleCount {
-      let chunkEnd = min(chunkStart + 60 * rate, reader.sampleCount)
-      let chunk = try reader.read(chunkStart..<chunkEnd, session: session)
-      var offset = 0
-      while offset < chunk.count {
-        let blockEnd = min(offset + rate, chunk.count)
-        let at = Double(chunkStart + offset) / Double(rate)
-        if !pipeline.append(samples: Array(chunk[offset..<blockEnd]), at: at) { break feeding }
-        // Wait for the decoder so the 120 s buffer never overflows. Audio time is not slept.
-        await pipeline.waitForDrain()
-        offset = blockEnd
-      }
-      chunkStart = chunkEnd
-    }
-    let finishStarted = ProcessInfo.processInfo.systemUptime
-    let result: Result<Void, Error> = await withCheckedContinuation { continuation in
-      pipeline.finish { continuation.resume(returning: $0) }
-    }
-    let finished = ProcessInfo.processInfo.systemUptime
-    report.timings["feed_and_decode"] = .seconds(finishStarted - feedStarted)
-    report.timings["finish_and_final_alignment"] = .seconds(finished - finishStarted)
+    let system = tracks.system as? MeetingRecognitionPipeline
+    let ownVoice = tracks.ownVoice as? MeetingRecognitionPipeline
+    let outcome = try await MeetingFileReplay.run(
+      system: url, ownVoice: microphone.map { URL(fileURLWithPath: $0).standardizedFileURL },
+      tracks: tracks, systemPace: { await system?.waitForDrain() },
+      ownVoicePace: { await ownVoice?.waitForDrain() })
+    report.timings["feed_and_decode"] = .seconds(outcome.feedSeconds)
+    report.timings["finish_and_final_alignment"] = .seconds(outcome.finishSeconds)
     for key in ["asr", "diarization", "alignment_and_review"] {
       report.timings[key] = .notInstrumented
     }
+    report.warnings += try meetingWarnings(
+      result: outcome.result, systemFailure: collector.failure, hasFinal: collector.final != nil,
+      microphoneFailure: tracks.microphoneFailure)
+    if let final = collector.final { fill(&report, segments: final.segments, audit: final.audit) }
+  }
+
+  static func meetingWarnings(
+    result: Result<Void, Error>, systemFailure: Error?, hasFinal: Bool, microphoneFailure: Error?
+  ) throws -> [String] {
     if case .failure(let error) = result { throw error }
-    if let failure = collector.failure { throw failure }
-    guard let final = collector.final else {
+    if let systemFailure { throw systemFailure }
+    guard hasFinal else {
       throw RecognitionCommandError("The meeting pipeline finished without a final transcript.")
     }
-    fill(&report, segments: final.segments, audit: final.audit)
+    return microphoneFailure.map { ["microphone_failed: \(type(of: $0))"] } ?? []
   }
 
   private static func fill(
