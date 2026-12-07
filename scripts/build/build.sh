@@ -39,11 +39,12 @@ fi
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version: $version" >&2; exit 1; }
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
 cp THIRD_PARTY_NOTICES.md LICENSE "$app/Contents/Resources/"
-cp -R Resources/Licenses "$app/Contents/Resources/"
+cp -R Resources/Licenses Resources/Models "$app/Contents/Resources/"
 cp Resources/App/AppIcon.icns Resources/App/BrandMark.png "$app/Contents/Resources/"
 cp -R Resources/App/en.lproj Resources/App/ru.lproj "$app/Contents/Resources/"
 cp -R "$binary_dir/FluidAudio_FluidAudio.bundle" "$app/Contents/Resources/"
 python3 scripts/build/verify-portable-bundle.py "$app"
+python3 scripts/build/verify-silero-bundle.py "$app"
 if [[ -n "$prepare_dir" ]]; then exit 0; fi
 echo '[4/5] Signing the app'
 # TCC follows the signing identity across builds.

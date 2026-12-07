@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 struct HuggingFaceModelEnvironment: ModelSetupEnvironment {
   let recognizer: RecognitionService
+  var bundledResources: URL? = Bundle.main.resourceURL
 
   func setOffline(_ offline: Bool) { ModelHub.offlineMode = offline }
 
@@ -28,7 +29,8 @@ struct HuggingFaceModelEnvironment: ModelSetupEnvironment {
     progress: @escaping @MainActor @Sendable (Double?, String) -> Void
   ) async throws {
     try await HuggingFaceModels.download(
-      kind, revision: revision, to: directory, progress: progress)
+      kind, revision: revision, to: directory, bundledResources: bundledResources,
+      progress: progress)
   }
 
   func makeReceipt(_ kind: ManagedModel, revision: String, directory: URL) async throws
@@ -57,6 +59,7 @@ struct HuggingFaceModelEnvironment: ModelSetupEnvironment {
     switch kind {
     case .ultra: try await recognizer.load(directory, publish: publish)
     case .nemotron: try await recognizer.loadSpeakerModels(directory, publish: publish)
+    case .voice: try publish()
     }
   }
 }

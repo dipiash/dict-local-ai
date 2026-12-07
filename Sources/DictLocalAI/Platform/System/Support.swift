@@ -19,13 +19,15 @@ enum Paths {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("Dict Local AI", isDirectory: true)
   }
-  /// History database, audio and preferences. Models stay in `root` even when DICT_DATA_DIR is set.
   static var data: URL { data(environment: ProcessInfo.processInfo.environment) }
   static func data(environment: [String: String]) -> URL {
     ApplicationDataLocation.override(environment: environment) ?? root
   }
+  static func models(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+    data(environment: environment).appendingPathComponent("Models", isDirectory: true)
+  }
   static func prepare() throws { try create(data) }
-  static func prepareModels() throws { try create(root) }
+  static func prepareModels() throws { try create(data) }
   private static func create(_ url: URL) throws {
     try FileManager.default.createDirectory(
       at: url, withIntermediateDirectories: true,

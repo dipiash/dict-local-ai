@@ -433,9 +433,10 @@ struct WorkspaceView: View {
         case .models:
           ModelsView(
             speechReady: controller.ready, speakerModelsReady: controller.speakerModelsReady,
+            voiceModelsReady: controller.voiceModelsReady,
             installing: controller.installing, progress: controller.progress,
             message: controller.setupMessage,
-            installDisabled: controller.installing || controller.modes.active != nil,
+            canInstall: controller.canInstall,
             modelRevision: controller.modelRevision, installModel: controller.installModel)
         case .shortcuts: shortcutsSettings
         case .microphone: microphoneSettings

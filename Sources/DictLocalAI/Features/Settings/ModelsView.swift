@@ -4,10 +4,11 @@ import SwiftUI
 struct ModelsView: View {
   let speechReady: Bool
   let speakerModelsReady: Bool
+  let voiceModelsReady: Bool
   let installing: Bool
   let progress: Double?
   let message: String
-  let installDisabled: Bool
+  let canInstall: @MainActor (ManagedModel) -> Bool
   let modelRevision: @MainActor (ManagedModel) -> String?
   let installModel: @MainActor (ManagedModel) -> Void
 
@@ -33,6 +34,12 @@ struct ModelsView: View {
           detail:
             L10n.text("models.speaker-labels-for-files-fast128")
         )
+      }
+      SettingsSection("Voice profiles · ResNet34-LM + Silero VAD") {
+        modelCard(
+          kind: .voice,
+          ready: voiceModelsReady,
+          detail: L10n.text("models.voice-profiles-detail"))
       }
       SettingsSection(L10n.text("models.status")) {
         if installing {
@@ -72,7 +79,7 @@ struct ModelsView: View {
           UsageTelemetry.action(.models, ready ? .modelReinstall : .modelInstall)
           installModel(kind)
         }
-        .disabled(installDisabled)
+        .disabled(!canInstall(kind))
         .accessibilityIdentifier("install-model-\(kind.rawValue)")
       }
     }

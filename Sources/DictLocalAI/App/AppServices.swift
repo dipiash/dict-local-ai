@@ -17,6 +17,7 @@ final class AppServices: ObservableObject {
   private let recognizer = RecognitionService()
   @Published private(set) var ready = false
   @Published private(set) var speakerModelsReady = false
+  @Published private(set) var voiceModelsReady = false
   @Published private(set) var installingModel: ManagedModel?
   @Published private(set) var installing = false
   @Published private(set) var setupMessage = L10n.text("models.manage-models-in-the-models")
@@ -107,6 +108,17 @@ final class AppServices: ObservableObject {
     setupMessage = message
   }
 
+  private var restoring = false
+  private lazy var installs: ModelInstallScheduler = ModelInstallScheduler(
+    install: { [weak self] in await self?.performInstall($0) ?? false },
+    voiceReady: { [weak self] in self?.voiceModelsReady == true },
+    didChange: { [weak self] in
+      guard let self else { return }
+      installing = installs.running || restoring
+      if !installs.running { installingModel = nil }
+      objectWillChange.send()
+    })
+
   private lazy var modelSetup = ModelSetup(
     environment: HuggingFaceModelEnvironment(recognizer: recognizer))
 
@@ -117,8 +129,12 @@ final class AppServices: ObservableObject {
   func restoreModels() {
     guard !installing else { return }
     installing = true
+    restoring = true
     Task { @MainActor in
-      defer { installing = false }
+      defer {
+        restoring = false
+        installing = false
+      }
       await modelSetup.restore(ManagedModel.allCases) { kind, event in
         switch event {
         case .checking:
@@ -128,6 +144,7 @@ final class AppServices: ObservableObject {
             "models", "receipt_verification_failed", "model=\(kind.rawValue)")
         case .loaded:
           markModelReady(kind)
+          DiagnosticLog.shared.event("models", "restored", "model=\(kind.rawValue)")
         case .failed(let error):
           DiagnosticLog.shared.event(
             "models", "restore_failed", "model=\(kind.rawValue) error_type=\(type(of: error))")
@@ -145,38 +162,43 @@ final class AppServices: ObservableObject {
   }
 
   func installModel(_ kind: ManagedModel) {
-    guard !installing, modes.active == nil else { return }
-    installing = true
+    guard canInstall(kind) else { return }
+    installs.start(kind)
+  }
+
+  func canInstall(_ kind: ManagedModel) -> Bool {
+    modes.active == nil && !restoring && installs.canStart(kind)
+  }
+
+  private func performInstall(_ kind: ManagedModel) async -> Bool {
     installingModel = kind
     progress = 0
-    Task { @MainActor in
-      defer {
-        installing = false
-        installingModel = nil
-      }
-      do {
-        let revision = try await modelSetup.install(kind) { [weak self] event in
-          guard let self, self.installingModel == kind else { return }
-          switch event {
-          case .revision(let revision):
-            self.reportProgress(0, "\(kind.title): Hugging Face \(revision.prefix(12))…")
-          case .downloading(let fraction, let title):
-            guard let previous = self.progress, let fraction, fraction >= previous else { return }
-            self.reportProgress(fraction, "\(title) — \(Int(fraction * 100))%")
-          case .checking:
-            self.reportProgress(
-              nil, L10n.text("models.checking-and-loading-local-files", kind.title))
-          }
+    do {
+      let revision = try await modelSetup.install(kind) { [weak self] event in
+        guard let self, self.installingModel == kind else { return }
+        switch event {
+        case .revision(let revision):
+          self.reportProgress(0, "\(kind.title): Hugging Face \(revision.prefix(12))…")
+        case .downloading(let fraction, let title):
+          guard let previous = self.progress, let fraction, fraction >= previous else { return }
+          self.reportProgress(fraction, "\(title) — \(Int(fraction * 100))%")
+        case .checking:
+          self.reportProgress(
+            nil, L10n.text("models.checking-and-loading-local-files", kind.title))
         }
-        markModelReady(kind)
-        DiagnosticLog.shared.event("models", "installed", "model=\(kind.rawValue) sha=\(revision)")
-        reportProgress(1, L10n.text("models.is-installed-you-can-use", kind.title))
-      } catch {
-        DiagnosticLog.shared.event(
-          "models", "installation_failed", "model=\(kind.rawValue) error_type=\(type(of: error))")
-        reportProgress(
-          nil, L10n.text("models.installation-error", kind.title, L10n.error(error)))
       }
+      markModelReady(kind)
+      DiagnosticLog.shared.event("models", "installed", "model=\(kind.rawValue) sha=\(revision)")
+      reportProgress(1, L10n.text("models.is-installed-you-can-use", kind.title))
+      return true
+    } catch  where error is CancellationError || Task.isCancelled {
+      DiagnosticLog.shared.event("models", "installation_cancelled", "model=\(kind.rawValue)")
+      return false
+    } catch {
+      DiagnosticLog.shared.event(
+        "models", "installation_failed", "model=\(kind.rawValue) error_type=\(type(of: error))")
+      reportProgress(nil, L10n.text("models.installation-error", kind.title, L10n.error(error)))
+      return false
     }
   }
 
@@ -184,6 +206,7 @@ final class AppServices: ObservableObject {
     switch kind {
     case .ultra: ready = true
     case .nemotron: speakerModelsReady = true
+    case .voice: voiceModelsReady = true
     }
   }
 

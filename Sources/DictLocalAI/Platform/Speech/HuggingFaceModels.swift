@@ -9,6 +9,7 @@ extension ManagedModel {
     switch self {
     case .ultra: "FluidInference/parakeet-ultra-coreml"
     case .nemotron: "FluidInference/nemotron-3-diarization-coreml"
+    case .voice: VoiceModelManifest.repository
     }
   }
 }
@@ -34,12 +35,18 @@ enum HuggingFaceModels {
     directory.appendingPathComponent(vocabularyName)
   }
 
-  static func installationsRoot(_ model: ManagedModel) -> URL {
-    Paths.root.appendingPathComponent("Models/Verified/\(model.rawValue)", isDirectory: true)
+  static func installationsRoot(
+    _ model: ManagedModel, environment: [String: String] = ProcessInfo.processInfo.environment
+  ) -> URL {
+    Paths.models(environment: environment)
+      .appendingPathComponent("Verified/\(model.rawValue)", isDirectory: true)
   }
 
-  private static func receiptURL(_ model: ManagedModel) -> URL {
-    Paths.root.appendingPathComponent("Models/receipts/\(model.rawValue).json")
+  static func receiptURL(
+    _ model: ManagedModel, environment: [String: String] = ProcessInfo.processInfo.environment
+  ) -> URL {
+    Paths.models(environment: environment)
+      .appendingPathComponent("receipts/\(model.rawValue).json")
   }
 
   static func read(_ model: ManagedModel) -> HuggingFaceReceipt? {
@@ -60,10 +67,18 @@ enum HuggingFaceModels {
   static func makeReceipt(
     _ model: ManagedModel, revision: String, directory: URL
   ) throws -> HuggingFaceReceipt {
-    HuggingFaceReceipt(
+    let sha256 = try digests(for: model, in: directory)
+    guard
+      model != .voice || (sha256 == VoiceModelManifest.expectedDigests && pinned(model, revision))
+    else { throw AppFailure("models.could-not-verify-the-model") }
+    return HuggingFaceReceipt(
       repository: model.repository, revision: revision,
       localPath: directory.standardizedFileURL.path, installedAt: Date(),
-      sha256: try digests(for: model, in: directory), format: receiptFormat)
+      sha256: sha256, format: receiptFormat)
+  }
+
+  static func pinned(_ model: ManagedModel, _ revision: String) -> Bool {
+    model != .voice || revision == VoiceModelManifest.revision
   }
 
   static func verifiedDirectory(
@@ -76,16 +91,27 @@ enum HuggingFaceModels {
       UUID(uuidString: directory.lastPathComponent) != nil,
       directory.resolvingSymlinksInPath().path
         == root.resolvingSymlinksInPath().appendingPathComponent(directory.lastPathComponent).path,
-      let actual = try? digests(for: model, in: directory), actual == receipt.sha256
+      let actual = try? digests(for: model, in: directory), actual == receipt.sha256,
+      model != .voice
+        || (actual == VoiceModelManifest.expectedDigests && pinned(model, receipt.revision))
     else { return nil }
     return directory
   }
 
   private static func digests(for model: ManagedModel, in directory: URL) throws -> [String: String]
   {
-    let bundles = model == .ultra ? ultraBundles : speakerPresets.map(\.modelFileName)
-    let companion = model == .ultra ? vocabularyName : silenceName
-    var digests = [companion: try sha256(directory.appendingPathComponent(companion))]
+    let bundles: [String]
+    var digests: [String: String] = [:]
+    switch model {
+    case .ultra:
+      bundles = ultraBundles
+      digests[vocabularyName] = try sha256(directory.appendingPathComponent(vocabularyName))
+    case .nemotron:
+      bundles = speakerPresets.map(\.modelFileName)
+      digests[silenceName] = try sha256(directory.appendingPathComponent(silenceName))
+    case .voice:
+      bundles = VoiceModelManifest.bundles.map(\.folder)
+    }
     let manager = FileManager.default
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]
     for bundle in bundles {
@@ -144,6 +170,7 @@ enum HuggingFaceModels {
   }
 
   static func revision(for model: ManagedModel) async throws -> String {
+    if model == .voice { return VoiceModelManifest.revision }
     if let receipt = read(model) { return receipt.revision }
     guard let url = URL(string: "https://huggingface.co/api/models/\(model.repository)") else {
       throw AppFailure("models.invalid-model-address")
@@ -159,8 +186,14 @@ enum HuggingFaceModels {
   @MainActor
   static func download(
     _ model: ManagedModel, revision: String, to directory: URL,
+    bundledResources: URL? = Bundle.main.resourceURL,
     progress: @escaping @MainActor @Sendable (Double?, String) -> Void
   ) async throws {
+    if model == .voice {
+      try await downloadVoice(
+        revision: revision, to: directory, bundledResources: bundledResources, progress: progress)
+      return
+    }
     let repo: Repo = model == .ultra ? .parakeetUltra : .nemotron3Diarization
     var pins = ModelRegistry.revisionOverrides
     pins[model.repository] = revision
@@ -188,5 +221,38 @@ enum HuggingFaceModels {
     let data = try await ModelHub.fetchFile(from: url, description: companion)
     try data.write(to: directory.appendingPathComponent(companion), options: .atomic)
     try FileManager.default.removeItem(at: incoming)
+  }
+
+  @MainActor
+  private static func downloadVoice(
+    revision: String, to directory: URL, bundledResources: URL?,
+    progress: @escaping @MainActor @Sendable (Double?, String) -> Void
+  ) async throws {
+    guard revision == VoiceModelManifest.revision else {
+      throw AppFailure("models.hugging-face-did-not-return")
+    }
+    let folder = VoiceModelManifest.embedding.folder
+    var pins = ModelRegistry.revisionOverrides
+    pins[VoiceModelManifest.repository] = revision
+    ModelRegistry.baseURL = "https://huggingface.co"
+    ModelRegistry.revisionOverrides = pins
+    let incoming = directory.appendingPathComponent("download", isDirectory: true)
+    try await ModelHub.download(
+      .diarizer, subdirectory: folder, to: incoming,
+      progressHandler: { state in
+        Task { @MainActor in progress(state.fractionCompleted * 0.9, ManagedModel.voice.title) }
+      })
+    try FileManager.default.moveItem(
+      at: incoming.appendingPathComponent(folder), to: directory.appendingPathComponent(folder))
+    try FileManager.default.removeItem(at: incoming)
+    try? FileManager.default.removeItem(
+      at: directory.appendingPathComponent(folder).appendingPathComponent(".fluidaudio-revision"))
+    let vad = VoiceModelManifest.vad.folder
+    guard
+      let source = bundledResources?.appendingPathComponent("Models/\(vad)", isDirectory: true),
+      FileManager.default.fileExists(atPath: source.path)
+    else { throw AppFailure("models.some-model-files-are-missing") }
+    try FileManager.default.copyItem(at: source, to: directory.appendingPathComponent(vad))
+    progress(0.95, ManagedModel.voice.title)
   }
 }

@@ -28,7 +28,7 @@ class SettingsConsistencyTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r'SettingsFormPage\(\s*title: L10n.text\("', views)), 6)
         self.assertEqual(len(re.findall(r'SettingsFormPage\(\s*title: L10n.text\("', models)), 1)
         self.assertGreaterEqual(views.count('SettingsSection('), 7)
-        self.assertEqual(models.count('SettingsSection('), 3)
+        self.assertEqual(models.count('SettingsSection('), 4)
 
     def test_toggle_controls_use_same_trailing_switch_row(self):
         views = workspace_source()

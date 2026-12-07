@@ -15,7 +15,8 @@ var targets: [Target] = [
   .testTarget(name: "DictCoreTests", dependencies: ["DictCore"]),
   .testTarget(name: "DictApplicationTests", dependencies: ["DictCore", "DictApplication"]),
   .testTarget(
-    name: "DictStorageTests", dependencies: ["DictCore", "DictApplication", "DictStorage"]),
+    name: "DictStorageTests",
+    dependencies: ["CSQLite", "DictCore", "DictApplication", "DictStorage"]),
 ]
 var dependencies: [Package.Dependency] = []
 var products: [Product] = [.library(name: "DictCore", targets: ["DictCore"])]
@@ -24,18 +25,22 @@ var products: [Product] = [.library(name: "DictCore", targets: ["DictCore"])]
     .package(
       url: "https://github.com/FluidInference/FluidAudio.git",
       revision: "503b4bd1bbf7220882de39fe8ae6716aae4132da"))
+  targets.append(.target(name: "DictSpeakerEmbedding", dependencies: ["DictCore"]))
   targets.append(
     .executableTarget(
       name: "DictLocalAI",
       dependencies: [
-        "DictCore", "DictApplication", "DictStorage",
+        "DictCore", "DictApplication", "DictStorage", "DictSpeakerEmbedding",
         .product(name: "FluidAudio", package: "FluidAudio"),
       ]))
   products.append(.executable(name: "DictLocalAI", targets: ["DictLocalAI"]))
   targets.append(
     .testTarget(
       name: "DictMacTests",
-      dependencies: ["CSQLite", "DictLocalAI", "DictApplication", "DictCore", "DictStorage"]))
+      dependencies: [
+        "CSQLite", "DictLocalAI", "DictApplication", "DictCore", "DictStorage",
+        "DictSpeakerEmbedding",
+      ]))
 #endif
 let package = Package(
   name: "DictLocalAI", platforms: [.macOS(.v15)],

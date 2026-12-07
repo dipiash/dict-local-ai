@@ -70,3 +70,7 @@ benchmarks/*
 *.nemo
 *.gguf
 weight.bin
+
+# Shipped Silero VAD files are verified against pinned digests.
+!Resources/Models/silero_vad_v63.mlmodelc/
+!Resources/Models/silero_vad_v63.mlmodelc/weights/weight.bin

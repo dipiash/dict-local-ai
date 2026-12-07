@@ -1,3 +1,4 @@
+import DictApplication
 import XCTest
 
 @testable import DictLocalAI
@@ -12,12 +13,29 @@ final class IsolatedAppDataTests: IsolatedTestCase {
     XCTAssertEqual(Paths.data(environment: ["DICT_DATA_DIR": ""]), Paths.root)
   }
 
-  func testDataIsolationKeepsExistingModelDirectory() {
+  func testModelFoldersFollowTheDataFolder() {
     let dir = folder()
-    let data = Paths.data(environment: ["DICT_DATA_DIR": dir.path])
-    XCTAssertEqual(data.path, dir.standardizedFileURL.path)
-    XCTAssertNotEqual(Paths.root.path, data.path)
-    XCTAssertFalse(HuggingFaceModels.installationsRoot(.ultra).path.hasPrefix(dir.path))
+    let environment = ["DICT_DATA_DIR": dir.path]
+    let base = dir.standardizedFileURL.path
+    XCTAssertEqual(Paths.data(environment: environment).path, base)
+    for kind in [ManagedModel.ultra, .nemotron, .voice] {
+      XCTAssertEqual(
+        HuggingFaceModels.installationsRoot(kind, environment: environment).path,
+        "\(base)/Models/Verified/\(kind.rawValue)")
+      XCTAssertEqual(
+        HuggingFaceModels.receiptURL(kind, environment: environment).path,
+        "\(base)/Models/receipts/\(kind.rawValue).json")
+    }
+    XCTAssertEqual(
+      HuggingFaceModels.installationsRoot(.voice, environment: [:]).path,
+      Paths.root.appendingPathComponent("Models/Verified/voice").path)
+  }
+
+  func testVoiceModelsAreMissingWithoutAVerifiedReceipt() {
+    XCTAssertNil(VoiceProfileModel.verifiedDirectory())
+    XCTAssertThrowsError(try VoiceSampleAnalyzer.live()) {
+      XCTAssertEqual($0 as? VoiceSampleError, .modelsMissing)
+    }
   }
 
   @MainActor
