@@ -13,8 +13,17 @@ public struct NemotronSpeakerActivity: Sendable {
   private var openFrames: [Int?]
   private var completed: [SpeakerTurn] = []
 
-  public init(speakerSlots: Int = 8, threshold: Float = 0.5, minimumTurnSeconds: Double = 0.12) {
+  public static let frameSeconds = 0.01
+  public static let defaultThreshold: Float = 0.5
+  public static let defaultMinimumTurnSeconds = 0.12
+  private let minimumFrames: Int
+
+  public init(
+    speakerSlots: Int = 8, threshold: Float = NemotronSpeakerActivity.defaultThreshold,
+    minimumTurnSeconds: Double = NemotronSpeakerActivity.defaultMinimumTurnSeconds
+  ) {
     precondition(speakerSlots > 0)
+    minimumFrames = Int((minimumTurnSeconds / Self.frameSeconds).rounded())
     self.speakerSlots = speakerSlots
     self.threshold = threshold
     self.minimumTurnSeconds = minimumTurnSeconds
@@ -43,10 +52,21 @@ public struct NemotronSpeakerActivity: Sendable {
     frameCount += frames
   }
 
+  public static func turns(
+    probabilities: [Float], frames: Int, speakerSlots: Int = 8,
+    threshold: Float = defaultThreshold, minimumTurnSeconds: Double = defaultMinimumTurnSeconds
+  ) throws -> [SpeakerTurn] {
+    var activity = NemotronSpeakerActivity(
+      speakerSlots: speakerSlots, threshold: threshold, minimumTurnSeconds: minimumTurnSeconds)
+    try activity.append(probabilities: probabilities, frames: frames)
+    activity.finish()
+    return activity.snapshot()
+  }
+
   public func snapshot() -> [SpeakerTurn] {
     var output = completed
     for (slot, start) in openFrames.enumerated() {
-      guard let start, Double(frameCount - start) * 0.01 >= minimumTurnSeconds else { continue }
+      guard let start, frameCount - start >= minimumFrames else { continue }
       output.append(
         SpeakerTurn(
           id: "S\(slot + 1)", start: Double(start) * 0.01,
@@ -63,7 +83,7 @@ public struct NemotronSpeakerActivity: Sendable {
   }
 
   private mutating func close(slot: Int, from start: Int, to end: Int) {
-    guard Double(end - start) * 0.01 >= minimumTurnSeconds else { return }
+    guard end - start >= minimumFrames else { return }
     completed.append(
       SpeakerTurn(
         id: "S\(slot + 1)", start: Double(start) * 0.01,

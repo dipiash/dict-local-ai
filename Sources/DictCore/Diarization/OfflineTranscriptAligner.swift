@@ -6,10 +6,15 @@ public struct OfflineTranscriptAligner: Sendable {
     public var sentenceBreakAfterWords = 36
     public var silenceBreakSeconds = 2.0
     public var boundaryToleranceSeconds = 0.12
-    // Retain speaker slots so names assigned during a meeting stay attached.
     public var renumberSpeakers = true
+    public var bridgeUnnamedPieces = true
+    public var bridgeMaxPieceSeconds = 2.0
+    public var bridgeMaxPauseSeconds = 1.0
+    public var bridgeMinPauseSeconds = 0.1
     public init() {}
   }
+
+  private static let bridgedReason = "bridged_unnamed_piece"
 
   private struct Word {
     var text: String
@@ -67,7 +72,9 @@ public struct OfflineTranscriptAligner: Sendable {
         words[index].supportSeconds = decision.support
         words[index].reason = decision.reason
       }
+      let pieces = unnamedPieces(in: words)
       stabilize(&words)
+      if settings.bridgeUnnamedPieces { bridgeUnnamedPieces(pieces, in: &words) }
     }
 
     var speakerNumbers: [String: String] = [:]
@@ -108,6 +115,7 @@ public struct OfflineTranscriptAligner: Sendable {
           .last.map { ".!?".contains($0) } == true
       let boundary =
         previous.speaker != current.speaker
+        || (previous.reason == Self.bridgedReason) != (current.reason == Self.bridgedReason)
         || current.start - previous.end > settings.silenceBreakSeconds
         || count >= settings.maxWordsPerSegment
         || breakAtSentence
@@ -208,6 +216,47 @@ public struct OfflineTranscriptAligner: Sendable {
     return Decision(
       speaker: winner.key, confidence: confidence,
       support: winner.value, reason: "matched")
+  }
+
+  private static let tolerance = 1e-9
+
+  private func unnamedPieces(in words: [Word]) -> [ClosedRange<Int>] {
+    var result: [ClosedRange<Int>] = []
+    var first = 0
+    while first < words.count {
+      guard words[first].speaker == nil else {
+        first += 1
+        continue
+      }
+      var last = first
+      while last + 1 < words.count, words[last + 1].speaker == nil { last += 1 }
+      result.append(first...last)
+      first = last + 1
+    }
+    return result
+  }
+
+  private func bridgeUnnamedPieces(_ pieces: [ClosedRange<Int>], in words: inout [Word]) {
+    let eps = Self.tolerance
+    for piece in pieces {
+      guard piece.lowerBound > 0, piece.upperBound + 1 < words.count,
+        let speaker = words[piece.lowerBound - 1].speaker,
+        speaker == words[piece.upperBound + 1].speaker
+      else { continue }
+      let before = words[piece.lowerBound].start - words[piece.lowerBound - 1].end
+      let after = words[piece.upperBound + 1].start - words[piece.upperBound].end
+      guard
+        words[piece.upperBound].end - words[piece.lowerBound].start
+          <= settings.bridgeMaxPieceSeconds + eps,
+        before <= settings.bridgeMaxPauseSeconds + eps,
+        after <= settings.bridgeMaxPauseSeconds + eps,
+        max(before, after) >= settings.bridgeMinPauseSeconds - eps
+      else { continue }
+      for index in piece where words[index].speaker == nil {
+        words[index].speaker = speaker
+        words[index].reason = Self.bridgedReason
+      }
+    }
   }
 
   private func stabilize(_ words: inout [Word]) {

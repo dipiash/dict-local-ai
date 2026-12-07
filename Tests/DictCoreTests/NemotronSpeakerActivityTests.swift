@@ -48,4 +48,37 @@ final class NemotronSpeakerActivityTests: XCTestCase {
     XCTAssertThrowsError(try value.append(probabilities: [.nan, 1], frames: 1))
     XCTAssertEqual(value.frameCount, 0)
   }
+
+  func testTheFileAndTheMeetingPathTakeTheSameTurnsAtTheTwelveFrameBoundary() throws {
+    for active in [11, 12, 13] {
+      let slots = 2
+      var probabilities: [Float] = []
+      for frame in 0..<30 {
+        probabilities += [frame >= 5 && frame < 5 + active ? 0.9 : 0.1, 0.1]
+      }
+      let whole = try NemotronSpeakerActivity.turns(
+        probabilities: probabilities, frames: 30, speakerSlots: slots)
+      var streamed = NemotronSpeakerActivity(speakerSlots: slots)
+      for first in stride(from: 0, to: 30, by: 7) {
+        let count = min(7, 30 - first)
+        try streamed.append(
+          probabilities: Array(probabilities[(first * slots)..<((first + count) * slots)]),
+          frames: count)
+      }
+      streamed.finish()
+      XCTAssertEqual(whole.map(\.id), streamed.snapshot().map(\.id), "\(active) frames")
+      XCTAssertEqual(whole.map(\.start), streamed.snapshot().map(\.start), "\(active) frames")
+      XCTAssertEqual(whole.map(\.end), streamed.snapshot().map(\.end), "\(active) frames")
+      XCTAssertEqual(whole.count, active >= 12 ? 1 : 0, "\(active) frames")
+    }
+  }
+
+  func testAProbabilityOfExactlyTheThresholdIsNotActive() throws {
+    let turns = try NemotronSpeakerActivity.turns(
+      probabilities: [Float](repeating: 0.5, count: 20), frames: 20, speakerSlots: 1)
+    XCTAssertTrue(turns.isEmpty)
+    let above = try NemotronSpeakerActivity.turns(
+      probabilities: [Float](repeating: 0.5001, count: 20), frames: 20, speakerSlots: 1)
+    XCTAssertEqual(above.count, 1)
+  }
 }
