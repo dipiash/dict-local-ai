@@ -35,6 +35,10 @@ final class Preferences: ObservableObject {
       }
     }
   }
+  @Published var nameSpeakersAutomatically: Bool {
+    didSet { storage.nameSpeakersAutomatically = nameSpeakersAutomatically }
+  }
+
   @Published var microphone: String {
     didSet {
       storage.microphone = microphone
@@ -66,6 +70,7 @@ final class Preferences: ObservableObject {
     saveAudio = storage.saveAudio
     restoreClipboard = storage.restoreClipboard
     microphone = storage.microphone
+    nameSpeakersAutomatically = storage.nameSpeakersAutomatically
     hold = storage.hold
     toggle = storage.toggle
   }

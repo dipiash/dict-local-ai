@@ -22,6 +22,8 @@ allowed_benchmarks = {"benchmarks/readme.md", "benchmarks/references.json"}
 private_review = re.compile(r"(?:^|[-_. ])(?:handoff|manifest|private[-_. ]review(?:[-_. ]kit)?|independent[-_. ]review|"
                             r"public[-_. ]checklist|public[-_. ]preparation[-_. ]prompt)(?:[-_. (]|$)")
 pinned_assets = {
+    'scripts/tests/fixtures/voice_match_parity.json':
+        '85323a7c8f0dab51bdc1522b7ac4e948cf8aebfecb4f579e5b7a724babb2ffab',
     'Resources/Models/silero_vad_v63.mlmodelc/analytics/coremldata.bin':
         '145d7d973d25449308e1dc1943099b535c2eea6afba71968adcfff1fd133f993',
     'Resources/Models/silero_vad_v63.mlmodelc/coremldata.bin':

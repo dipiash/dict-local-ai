@@ -6,10 +6,29 @@ import DictCore
 @MainActor
 final class AppServices: ObservableObject {
   private static let peopleService = PeopleService.live()
+  let speakerLinks = SpeakerLinksModel(service: AppServices.peopleService)
+  private let newRecordingMatching = NewRecordingMatching(
+    service: AppServices.peopleService, owner: AppServices.peopleService,
+    event: { DiagnosticLog.shared.event("speaker-match", $0, $1) },
+    changed: {
+      DispatchQueue.main.async {
+        NotificationCenter.default.post(name: .recordingStoreDidChange, object: nil)
+        NotificationCenter.default.post(name: .speakerSuggestionsDidChange, object: nil)
+      }
+    })
   let people = PeopleModel(service: AppServices.peopleService)
+  private var namingSubscription: AnyCancellable?
+  lazy var rematch = HistoryRematchModel(
+    service: AppServices.peopleService, isRecording: { [modes] in modes.active != nil })
   lazy var sampleImport: VoiceSampleImportModel = {
     let people = people
     return VoiceSampleImportModel(
+      saver: AppServices.peopleService, makeAnalyzer: { try VoiceSampleAnalyzer.live() },
+      onSaved: { await people.reload() })
+  }()
+  lazy var historySamples: HistoryVoiceSampleModel = {
+    let people = people
+    return HistoryVoiceSampleModel(
       saver: AppServices.peopleService, makeAnalyzer: { try VoiceSampleAnalyzer.live() },
       onSaved: { await people.reload() })
   }()
@@ -20,6 +39,11 @@ final class AppServices: ObservableObject {
 
   init(hotkeys: Hotkeys = Hotkeys(tapDriver: .system)) {
     self.hotkeys = hotkeys
+    let service = Self.peopleService
+    service.automaticNaming.withLock { $0 = preferences.nameSpeakersAutomatically }
+    namingSubscription = preferences.$nameSpeakersAutomatically.dropFirst().sink { value in
+      service.automaticNaming.withLock { $0 = value }
+    }
   }
   let modes = ModeCoordinator()
   private let recognizer = RecognitionService()
@@ -89,7 +113,8 @@ final class AppServices: ObservableObject {
       makeAudio: AudioCapture.init(onInterruption:),
       workflow: DictationWorkflow(modes: modes, writer: { try RecordingDatabase.require() }),
       historySaved: history.didSaveHistory,
-      historySaveFailed: { [history] in history.reportSaveFailure($0, category: .dictation) })
+      historySaveFailed: { [history] in history.reportSaveFailure($0, category: .dictation) },
+      matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0, dictation: true) })
     session.ready = { [weak self] in self?.ready == true }
     return session
   }()
@@ -101,12 +126,14 @@ final class AppServices: ObservableObject {
     historySaveFailed: { [history] in history.reportSaveFailure($0, category: .file) },
     inspectDuration: AudioFileReader.inspectDuration,
     ready: { [weak self] in self?.ready == true },
-    speakerModelsReady: { [weak self] in self?.speakerModelsReady == true })
+    speakerModelsReady: { [weak self] in self?.speakerModelsReady == true },
+    matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0) })
   lazy var meeting = MeetingSession(
     recognizer: recognizer, preferences: preferences,
     workflow: MeetingWorkflow(modes: modes, journal: MeetingJournal()),
     makeCapture: MeetingAudioCapture.init,
-    ready: { [weak self] in self?.ready == true && self?.speakerModelsReady == true })
+    ready: { [weak self] in self?.ready == true && self?.speakerModelsReady == true },
+    matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0) })
 
   private var lastHotkeyInstallAttempt: TimeInterval = -.infinity
   private var didLogInitialPermissions = false

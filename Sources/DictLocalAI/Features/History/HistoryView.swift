@@ -6,6 +6,8 @@ import SwiftUI
 struct HistoryView: View {
   @ObservedObject var store: HistoryStore
   @ObservedObject var meeting: MeetingSession
+  @ObservedObject var speakerLinks: SpeakerLinksModel
+  @ObservedObject var voiceSamples: HistoryVoiceSampleModel
   @State private var filter: Filter = .all
   @State private var deleteTarget: UUID?
   @State private var confirmClear = false
@@ -52,6 +54,11 @@ struct HistoryView: View {
 
   private var selected: RecordingSummary? {
     store.entries.first { $0.id == store.draftID }
+  }
+
+  private var linkContext: SpeakerLinkContext? {
+    guard let id = store.draftID, let document = store.draftDocument else { return nil }
+    return SpeakerLinkContext(recording: id, layoutHash: SpeakerLayout.hash(of: document.segments))
   }
 
   private var currentMeetingIsSelected: Bool {
@@ -205,6 +212,23 @@ struct HistoryView: View {
                         if let id = store.draftID {
                           playHistoryAudio(id: id, audioFile: document.audioFile, from: start)
                         }
+                      },
+                    profileNames: speakerLinks.profileNames(
+                      typed: document.speakerNames, shownOn: linkContext),
+                    speakerExtras: currentMeetingIsSelected
+                      ? nil
+                      : { slot in
+                        AnyView(
+                          SpeakerLinkRow(
+                            model: speakerLinks, slot: slot, context: linkContext,
+                            typedName: document.speakerNames[slot] ?? "", samples: voiceSamples,
+                            sampleSource: SpeakerSampleSource(
+                              audio: HistoryVoiceSample.Audio(
+                                system: store.audio.fileURL(audioFile: document.audioFile),
+                                microphone: store.audio.fileURL(
+                                  audioFile: document.ownVoiceAudioFile),
+                                isDictation: selected.category == .dictation),
+                              segments: document.segments)))
                       }
                   )
 
@@ -243,6 +267,10 @@ struct HistoryView: View {
     .onDisappear {
       keyboardMonitor.stop()
       store.audio.stop(reason: .viewClosed)
+    }
+    .task(id: linkContext) { await speakerLinks.show(recording: store.draftID) }
+    .onReceive(NotificationCenter.default.publisher(for: .speakerSuggestionsDidChange)) { _ in
+      Task { await speakerLinks.refreshLinks() }
     }
     .onChange(of: store.draftID) { _, _ in store.audio.stop(reason: .switched) }
     .onReceive(NotificationCenter.default.publisher(for: .recordingStoreDidChange)) { _ in
@@ -416,8 +444,10 @@ struct HistoryView: View {
 
   private func export(_ transcript: FileTranscript, format: String) {
     let base = URL(fileURLWithPath: transcript.source).deletingPathExtension().lastPathComponent
+    let named = transcript.showingProfileNames(
+      speakerLinks.profileNames(typed: transcript.speakerNames, shownOn: linkContext))
     do {
-      if let url = try TranscriptExporter.save(transcript, format: format, basename: base) {
+      if let url = try TranscriptExporter.save(named, format: format, basename: base) {
         notice = L10n.text("dictation.saved", "\(url.lastPathComponent)")
       }
     } catch { notice = L10n.text("history.export-failed", L10n.error(error)) }

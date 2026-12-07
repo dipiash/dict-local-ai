@@ -142,7 +142,10 @@ struct WorkspaceView: View {
             controller: controller.meeting, preferences: controller.preferences,
             speechReady: controller.ready, speakerModelsReady: controller.speakerModelsReady)
         case .settings: settings
-        case .history: HistoryView(store: controller.history, meeting: controller.meeting)
+        case .history:
+          HistoryView(
+            store: controller.history, meeting: controller.meeting,
+            speakerLinks: controller.speakerLinks, voiceSamples: controller.historySamples)
         case .about: about
         }
       }
@@ -448,6 +451,8 @@ struct WorkspaceView: View {
         case .people:
           PeopleView(
             model: controller.people, sampleImport: controller.sampleImport,
+            rematch: controller.rematch, preferences: preferences,
+            recordingActive: controller.modes.active != nil,
             openModels: {
               controller.sampleImport.close()
               settingsTab = .models

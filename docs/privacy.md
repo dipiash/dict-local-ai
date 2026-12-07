@@ -10,8 +10,10 @@ Dictation uses microphone permission; system-wide shortcuts and insertion use Ac
 
 ## Voice profiles
 
-File enrollment requires an intentional selection and recorded consent. The app validates the sample and stores an encrypted voice embedding with consent and source metadata. Names and sample metadata (including consent, source, duration and timestamps) are unencrypted. The storage layer has no separate copy of the source audio or its original path.
+Enrollment from files or eligible History speakers requires an intentional selection and recorded consent. The app validates the sample and stores an encrypted voice embedding with consent and source metadata. Names and sample metadata (including consent, source, duration and timestamps) are unencrypted. The storage layer has no separate copy of the source audio or its original path.
 
 The `People/` directory is separate from transcript history. Voice embeddings use AES-256-GCM; the key is stored in the user's login Keychain, not in the data directory or synced to iCloud. The application retrieves it through Apple's `/usr/bin/security` utility. This is not process-level isolation: another process with equivalent user access may be able to retrieve the key without prompting. Administrator access, pre-existing copies and Keychain backup/restore behavior are outside this protection. Time Machine excludes `People/`; restoring a Mac may require enrollment again.
+
+Names are suggested by default and do not enter exports unless accepted. Automatic naming is an explicit opt-in, not a guarantee of correct identity. Matching uses the configured cosine threshold and margin (0.60 and 0.05); these are decision scores, not probabilities. Manual assignments and rejections take priority. New records can be matched in the background; existing records are matched only on explicit re-identification. Changing the setting does not silently rewrite old names. Matching leaves the stored words and timestamps unchanged.
 
 Deleting a profile, revoking an enrollment sample or deleting all voice data removes associated stored vectors and links according to the selected operation. Earlier exports, History audio, APFS snapshots and backups may remain. Fingerprints, profile IDs and matching scores are excluded from diagnostic exports. See [ADR: local voice profiles](adr/0004-voice-profiles-privacy-and-storage.md).

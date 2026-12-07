@@ -64,6 +64,12 @@ tasks:
   ui:people-settings:
     desc: Check People settings and file enrollment in an isolated macOS session
     cmds: [bash scripts/development/ui-people-settings-macos.sh]
+  ui:speaker-links:
+    desc: Check speaker identity changes in an isolated macOS session
+    cmds: [bash scripts/development/ui-speaker-links-macos.sh]
+  ui:history-sample:
+    desc: Check consent and enrollment from saved History audio
+    cmds: [bash scripts/development/ui-history-sample-macos.sh]
   ui:clipboard-restore:
     desc: Check that the clipboard is restored after a dictation (uses your clipboard, microphone and speakers)
     cmds: [bash scripts/development/ui-clipboard-restore-macos.sh]
@@ -75,6 +81,8 @@ tasks:
       - task: ui:history-audio
       - task: ui:storage-settings
       - task: ui:people-settings
+      - task: ui:speaker-links
+      - task: ui:history-sample
   test:ui:live:
     desc: "Live UI scenarios: start a meeting, move windows and press menu items. Run only when you are away from the computer and no real meeting is running"
     cmds:

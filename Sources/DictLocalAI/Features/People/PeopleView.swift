@@ -7,6 +7,9 @@ import UniformTypeIdentifiers
 struct PeopleView: View {
   @ObservedObject var model: PeopleModel
   @ObservedObject var sampleImport: VoiceSampleImportModel
+  @ObservedObject var rematch: HistoryRematchModel
+  @ObservedObject var preferences: Preferences
+  let recordingActive: Bool
   let openModels: () -> Void
   @State private var newName = ""
   @State private var query = ""
@@ -40,13 +43,26 @@ struct PeopleView: View {
         }
       }
       SettingsSection(L10n.text("people.list-section")) { list }
+      SettingsSection(L10n.text("people.auto-name-section")) {
+        SettingsToggleRow(
+          title: L10n.text("people.auto-name"), isOn: $preferences.nameSpeakersAutomatically,
+          identifier: "people-auto-name")
+        Text(L10n.text("people.auto-name-hint")).font(AppStyle.caption).foregroundStyle(.secondary)
+      }
+      SettingsSection(L10n.text("people.rematch-section")) {
+        HistoryRematchControls(model: rematch, recordingActive: recordingActive)
+      }
       Text(L10n.text("people.privacy-note")).font(AppStyle.caption).foregroundStyle(.secondary)
       if let failure = model.failure {
         Text(failure).font(AppStyle.caption).foregroundStyle(.red)
           .accessibilityIdentifier("people-error")
       }
     }
-    .task { await model.reload() }
+    .task {
+      await model.reload()
+      await rematch.refreshAvailability()
+    }
+    .onChange(of: model.rows) { _, _ in Task { await rematch.refreshAvailability() } }
     .sheet(item: $deleting) { DeletePersonSheet(model: model, row: $0) }
     .sheet(item: $merging) { MergePersonSheet(model: model, source: $0) }
     .sheet(isPresented: Binding(get: { sampleImport.phase != .idle }, set: { _ in })) {
@@ -85,6 +101,74 @@ struct PeopleView: View {
     guard canAdd else { return }
     let name = newName
     Task { if await model.addPerson(name: name) { newName = "" } }
+  }
+}
+
+private struct HistoryRematchControls: View {
+  @ObservedObject var model: HistoryRematchModel
+  let recordingActive: Bool
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+      Text(L10n.text("people.rematch-hint")).font(AppStyle.caption).foregroundStyle(.secondary)
+      HStack(spacing: DesignTokens.Spacing.xs) {
+        Button(L10n.text("people.rematch-button")) { Task { await model.preview() } }
+          .disabled(!model.canStart(recording: recordingActive))
+          .accessibilityIdentifier("people-rematch")
+        if model.isRunning {
+          ProgressView().controlSize(.small)
+          Button(L10n.text("people.cancel")) { model.cancel() }
+            .accessibilityIdentifier("people-rematch-cancel")
+        }
+      }
+      if !model.hasProfiles {
+        note("people.rematch-needs-profile")
+      } else if recordingActive {
+        note("people.rematch-recording")
+      }
+      status
+    }
+  }
+
+  private func note(_ key: String) -> some View {
+    Text(L10n.text(key)).font(AppStyle.caption).foregroundStyle(.secondary)
+  }
+
+  @ViewBuilder private var status: some View {
+    if let progress = model.progress, model.isRunning {
+      Text(L10n.text("people.rematch-progress", progress.done, progress.total))
+        .font(AppStyle.caption).foregroundStyle(.secondary)
+    }
+    switch model.phase {
+    case .idle: EmptyView()
+    case .previewing, .applying:
+      note("people.rematch-running")
+    case .confirming(let changes):
+      if changes == 0 {
+        note("people.rematch-no-changes")
+        Button(L10n.text("people.import-close")) { model.dismiss() }
+          .accessibilityIdentifier("people-rematch-close")
+      } else {
+        Text(L10n.text("people.rematch-confirm", changes)).font(AppStyle.caption)
+          .accessibilityIdentifier("people-rematch-confirm-text")
+        HStack(spacing: DesignTokens.Spacing.xs) {
+          Button(L10n.text("people.rematch-apply")) { Task { await model.confirm() } }
+            .disabled(!model.canConfirm(recording: recordingActive))
+            .accessibilityIdentifier("people-rematch-apply")
+          Button(L10n.text("people.cancel")) { model.dismiss() }
+        }
+      }
+    case .done(let changes):
+      Text(L10n.text("people.rematch-done", changes)).font(AppStyle.caption)
+        .accessibilityIdentifier("people-rematch-done")
+    case .cancelled(let written):
+      Text(L10n.text("people.rematch-cancelled", written)).font(AppStyle.caption)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("people-rematch-cancelled")
+    case .failed(let message):
+      Text(message).font(AppStyle.caption).foregroundStyle(.red)
+        .accessibilityIdentifier("people-rematch-error")
+    }
   }
 }
 

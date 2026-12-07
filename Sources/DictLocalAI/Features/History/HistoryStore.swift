@@ -58,13 +58,7 @@ final class HistoryStore: ObservableObject {
   @discardableResult func saveDraft() -> Bool {
     guard draft.isDirty else { return true }
     do {
-      // Reject a stale draft because saving it would overwrite content added to the record.
-      if let id = draft.id, try history.load(id) != loadedDraftDocument {
-        DiagnosticLog.shared.event("history", "draft_save_blocked", "reason=record_changed")
-        fail(.draft, L10n.text("history.record-changed-while-open"))
-        return false
-      }
-      guard try history.saveDraft(draft) else { return false }
+      guard try history.saveDraft(draft, expecting: loadedDraftDocument) else { return false }
       draft.markSaved()
       loadedDraftDocument = draft.document
       acceptNextRecordSummary = true
