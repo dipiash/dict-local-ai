@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "corpus_id": "real-corpus",
+  "speakers": {
+    "person_a": { "family": "person_a" }
+  },
+  "records": [
+    {
+      "id": "example-real",
+      "language": "ru",
+      "categories": ["qa"],
+      "split": "calibration",
+      "origin": "real",
+      "source": "recording-001",
+      "speakers": ["person_a"],
+      "audio": "audio/example-real.wav",
+      "reference_text": "reference/example-real.txt",
+      "rttm": "rttm/example-real.rttm",
+      "consent": "not_granted",
+      "annotation": "unverified"
+    }
+  ]
+}

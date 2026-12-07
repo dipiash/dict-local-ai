@@ -31,9 +31,9 @@ def audit_words(audit, lo, hi):
 
 
 def normalize(text):
-    text = ''.join(' ' if unicodedata.category(ch).startswith('P') else ch
-                   for ch in text.casefold())
-    return text.split()
+    text = unicodedata.normalize('NFC', text).casefold()
+    text = ''.join(' ' if unicodedata.category(ch).startswith('P') else ch for ch in text)
+    return unicodedata.normalize('NFC', text).split()
 
 
 def word_edits(reference, hypothesis):
@@ -58,6 +58,56 @@ def word_edits(reference, hypothesis):
     edits, sub, ins, dele, hits = previous[-1]
     return {'wer': edits / len(a) if a else 0.0,
             'sub': sub, 'ins': ins, 'del': dele, 'hits': hits}
+
+
+def bag_edits(reference, hypothesis):
+    """Order-free word errors: words are matched as a multiset, so two voices that overlap in time
+    and come out of the recognizer in another order cost nothing. A floor for the order-bound WER."""
+    from collections import Counter
+    a, b = normalize(reference), normalize(hypothesis)
+    matched = sum((Counter(a) & Counter(b)).values())
+    return {'ref': len(a), 'hyp': len(b), 'matched': matched, 'errors': max(len(a), len(b)) - matched}
+
+
+def align_tokens(reference, hypothesis):
+    """Levenshtein alignment of two normalized token lists as (kind, ref_index, hyp_index) steps in
+    order; kind is hit, sub, del or ins, and the missing side is None."""
+    n, m = len(reference), len(hypothesis)
+    width = m + 1
+    moves = bytearray((n + 1) * width)
+    previous = list(range(width))
+    for j in range(1, width):
+        moves[j] = 2
+    for i in range(1, n + 1):
+        row = [i] + [0] * m
+        base = i * width
+        moves[base] = 1
+        left = reference[i - 1]
+        for j in range(1, width):
+            diagonal = previous[j - 1] + (left != hypothesis[j - 1])
+            deleted = previous[j] + 1
+            inserted = row[j - 1] + 1
+            if diagonal <= deleted and diagonal <= inserted:
+                row[j], moves[base + j] = diagonal, 0
+            elif deleted <= inserted:
+                row[j], moves[base + j] = deleted, 1
+            else:
+                row[j], moves[base + j] = inserted, 2
+        previous = row
+    steps, i, j = [], n, m
+    while i or j:
+        move = moves[i * width + j]
+        if move == 0:
+            steps.append(('hit' if reference[i - 1] == hypothesis[j - 1] else 'sub', i - 1, j - 1))
+            i, j = i - 1, j - 1
+        elif move == 1:
+            steps.append(('del', i - 1, None))
+            i -= 1
+        else:
+            steps.append(('ins', None, j - 1))
+            j -= 1
+    steps.reverse()
+    return steps
 
 
 def score(reference, audits, selected_split=None):

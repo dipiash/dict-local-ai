@@ -34,6 +34,7 @@ tasks:
       - bash scripts/development/verify-system-audio.sh
       - python3 scripts/development/verify-ui-tokens.py
       - python3 -m unittest discover -s scripts/tests
+      - PYTHONPATH=scripts/evaluation/quality python3 -m unittest discover -s scripts/evaluation/quality/tests
   test:
     desc: Run source and packaging contracts, then all Swift test suites
     cmds:
