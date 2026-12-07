@@ -100,7 +100,8 @@ jobs:
         env:
           DICT_LIVE_VOICE_MODELS: "1"
         run: |
-          /usr/bin/arch -arm64 swift test --scratch-path .build/apple-silicon --arch arm64 --skip-build --filter 'VoiceModelManifestTests/testLiveInstallVerifiesEveryFile|VoiceImportRealPathTests/testCleanInstallThenImportOfCleanMixedAndLongFiles'
+          /usr/bin/arch -arm64 swift test --scratch-path .build/apple-silicon --arch arm64 --skip-build --filter 'VoiceModelManifestTests/testLiveInstallVerifiesEveryFile'
+          /usr/bin/arch -arm64 swift test --scratch-path .build/apple-silicon --arch arm64 --skip-build --filter 'VoiceImportRealPathTests/testCleanInstallThenImportOfCleanMixedAndLongFiles'
       - name: Verify localization from DMG
         run: task test:localization
       - name: Check shortcut concurrency with Thread Sanitizer
