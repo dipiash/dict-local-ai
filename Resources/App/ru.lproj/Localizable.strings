@@ -384,7 +384,7 @@
 "transcript.confirm-name" = "Подтвердить имя «%@»";
 "transcript.diagnostics-json" = "Диагностика JSON…";
 "transcript.microphone" = " · Микрофон";
-"transcript.microphone-speaker" = "Микрофон · Спикер %@";
+"transcript.microphone-speaker" = "Микрофон %@";
 "transcript.new-speaker" = "Новый спикер";
 "transcript.save-changes" = "Сохранить изменения";
 "transcript.segment-text" = "Текст реплики";
@@ -528,3 +528,8 @@
 "speaker-link.link-chosen" = "Связать";
 "speaker-link.error-partial" = "Профиль %@ создан, но не связан. Выберите его в списке.";
 "speaker-link.deleted-person" = "Профиль удалён";
+"settings.meetings" = "Встречи";
+"settings.record-my-voice-in-meetings" = "Записывать мой голос во встречах";
+"settings.record-my-voice-in-meetings-hint" = "Микрофон пишется вместе с системным звуком, ваши реплики помечаются «Я». Слова, которые повторяют речь собеседников, в текст не попадают. Нужен доступ к микрофону. С Bluetooth-наушниками берётся встроенный микрофон, поэтому наушники не переключаются в режим звонка.";
+"transcript.microphone-provisional" = "Микрофон";
+"transcript.me" = "Я";

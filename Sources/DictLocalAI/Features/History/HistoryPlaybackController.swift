@@ -1,8 +1,8 @@
 import AVFoundation
 import Combine
+import DictCore
 import Foundation
 
-/// One playing sound with a way to stop it and a callback for the natural end.
 @MainActor
 protocol ArchivedAudioPlayback: AnyObject {
   var onFinish: (() -> Void)? { get set }
@@ -40,7 +40,25 @@ private final class AVArchivedAudioPlayback: NSObject, ArchivedAudioPlayback, AV
 
 private struct AudioPlaybackError: Error {}
 
-/// Plays the saved sound of one history record. Local files only, one sound at a time.
+struct HistoryMicrophoneTrack: Equatable {
+  let audioFile: String
+  let intervals: [ClosedRange<Double>]
+
+  init?(document: FileTranscript) {
+    guard let name = document.ownVoiceAudioFile else { return nil }
+    let intervals = MicrophonePlayback.intervals(
+      segments: document.segments, duration: document.duration)
+    guard !intervals.isEmpty else { return nil }
+    audioFile = name
+    self.intervals = intervals
+  }
+}
+
+struct ArchivedAudioSource {
+  let system: URL
+  let microphone: (url: URL, intervals: [ClosedRange<Double>])?
+}
+
 @MainActor
 final class HistoryPlaybackController: ObservableObject {
   /// Diagnostic reason playback ended.
@@ -56,11 +74,17 @@ final class HistoryPlaybackController: ObservableObject {
   private var ticker: Timer?
   private var playback: ArchivedAudioPlayback?
   private let directory: URL
-  private let open: (URL) throws -> ArchivedAudioPlayback
+  private let open: (ArchivedAudioSource) throws -> ArchivedAudioPlayback
 
   init(
     directory: URL = HistoryAudioFile.directory(in: Paths.data),
-    open: @escaping (URL) throws -> ArchivedAudioPlayback = { try AVArchivedAudioPlayback(url: $0) }
+    open: @escaping (ArchivedAudioSource) throws -> ArchivedAudioPlayback = {
+      guard let microphone = $0.microphone else {
+        return try AVArchivedAudioPlayback(url: $0.system)
+      }
+      return try MixedArchivedAudioPlayback(
+        system: $0.system, microphone: microphone.url, intervals: microphone.intervals)
+    }
   ) {
     self.directory = directory
     self.open = open
@@ -77,38 +101,34 @@ final class HistoryPlaybackController: ObservableObject {
 
   func isPlaying(_ id: UUID?) -> Bool { id != nil && playingRecordID == id }
 
-  /// Starts the record, or stops it when it already plays. Throws when the file cannot be played.
-  func toggle(id: UUID, audioFile: String?) throws {
+  func toggle(id: UUID, audioFile: String?, microphone: HistoryMicrophoneTrack? = nil) throws {
     if isPlaying(id) {
       stop(reason: .stopped)
       return
     }
-    try play(id: id, audioFile: audioFile, from: 0)
+    try play(id: id, audioFile: audioFile, microphone: microphone, from: 0)
   }
 
-  /// True while the position timer runs. It runs only while a sound plays.
   var isTracking: Bool { ticker != nil }
 
-  /// Seek on drag completion or keyboard changes. Start playback if it is idle.
-  func seek(id: UUID, audioFile: String?, to time: TimeInterval) throws {
-    // Keep seeks within the playable portion of the file.
+  func seek(
+    id: UUID, audioFile: String?, microphone: HistoryMicrophoneTrack? = nil, to time: TimeInterval
+  ) throws {
     let limit = (isPlaying(id) ? playback?.duration : nil).map { max(0, $0 - 0.1) }
     try play(
-      id: id, audioFile: audioFile, from: min(max(0, time), limit ?? .infinity), source: "slider",
-      clampToEnd: true)
+      id: id, audioFile: audioFile, microphone: microphone,
+      from: min(max(0, time), limit ?? .infinity), source: "slider", clampToEnd: true)
   }
 
-  /// Reads the current time of the playing sound.
   func updatePlaybackPosition() {
     guard let playback else { return }
     position = playback.currentTime
     duration = playback.duration
   }
 
-  /// Start playback at the requested time, or seek if the same record is already playing.
   func play(
-    id: UUID, audioFile: String?, from time: TimeInterval, source: String? = nil,
-    clampToEnd: Bool = false
+    id: UUID, audioFile: String?, microphone: HistoryMicrophoneTrack? = nil,
+    from time: TimeInterval, source: String? = nil, clampToEnd: Bool = false
   ) throws {
     if isPlaying(id), let playback {
       guard time < playback.duration else { return reportSeekOutsideAudio() }
@@ -121,8 +141,10 @@ final class HistoryPlaybackController: ObservableObject {
     }
     guard let url = fileURL(audioFile: audioFile) else { return }
     do {
-      let next = try open(url)
-      // The recorded duration can exceed the playback file's actual length.
+      let microphoneSource = microphone.flatMap { track in
+        fileURL(audioFile: track.audioFile).map { (url: $0, intervals: track.intervals) }
+      }
+      let next = try openPlayback(system: url, microphone: microphoneSource)
       let time = clampToEnd ? min(time, max(0, next.duration - 0.1)) : time
       if time > 0 {
         guard time < next.duration else { return reportSeekOutsideAudio() }
@@ -145,6 +167,21 @@ final class HistoryPlaybackController: ObservableObject {
     } catch {
       DiagnosticLog.shared.event("history-audio", "play_failed", "error_type=\(type(of: error))")
       throw error
+    }
+  }
+
+  private func openPlayback(
+    system: URL, microphone: (url: URL, intervals: [ClosedRange<Double>])?
+  ) throws -> ArchivedAudioPlayback {
+    guard let microphone else {
+      return try open(ArchivedAudioSource(system: system, microphone: nil))
+    }
+    do {
+      return try open(ArchivedAudioSource(system: system, microphone: microphone))
+    } catch {
+      DiagnosticLog.shared.event(
+        "history-audio", "microphone_skipped", "error_type=\(type(of: error))")
+      return try open(ArchivedAudioSource(system: system, microphone: nil))
     }
   }
 

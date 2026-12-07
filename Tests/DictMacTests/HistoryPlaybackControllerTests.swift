@@ -1,5 +1,6 @@
 import Combine
 import DictApplication
+import DictCore
 import XCTest
 
 @testable import DictLocalAI
@@ -417,5 +418,114 @@ final class HistoryPlaybackControllerTests: IsolatedTestCase {
       HistoryKeyboardPolicy.shouldClearTextFocus(focus: .control, clickInTextInput: false))
     XCTAssertFalse(
       HistoryKeyboardPolicy.shouldClearTextFocus(focus: .nothing, clickInTextInput: false))
+  }
+
+  private func document(
+    microphoneFile: String?, segments: [TranscriptSegment]
+  ) -> FileTranscript {
+    var document = FileTranscript(source: "meeting", duration: 60)
+    document.ownVoiceAudioFile = microphoneFile
+    document.segments = segments
+    return document
+  }
+
+  private func replyOfTheMicrophone(_ start: Double, _ end: Double) -> TranscriptSegment {
+    TranscriptSegment(
+      start: start, end: end, text: "x", speakerID: "me", channel: OwnVoice.channel)
+  }
+
+  func testMicrophoneTrackNeedsTheFileAndAReply() {
+    XCTAssertNil(
+      HistoryMicrophoneTrack(
+        document: document(microphoneFile: nil, segments: [replyOfTheMicrophone(1, 2)])))
+    XCTAssertNil(HistoryMicrophoneTrack(document: document(microphoneFile: "m.m4a", segments: [])))
+    let system = TranscriptSegment(start: 1, end: 2, text: "x", speakerID: "1", channel: "system")
+    XCTAssertNil(
+      HistoryMicrophoneTrack(document: document(microphoneFile: "m.m4a", segments: [system])))
+    let track = HistoryMicrophoneTrack(
+      document: document(microphoneFile: "m.m4a", segments: [system, replyOfTheMicrophone(10, 12)]))
+    XCTAssertEqual(track?.audioFile, "m.m4a")
+    XCTAssertEqual(track?.intervals.count, 1)
+    XCTAssertEqual(track?.intervals.first?.lowerBound ?? 0, 9.7, accuracy: 1e-9)
+  }
+
+  func testOpensTheMicrophoneOnlyWhenItsFileExists() throws {
+    try makeFile("a.m4a")
+    var opened: [ArchivedAudioSource] = []
+    let fake = fake!
+    let recorder = HistoryPlaybackController(
+      directory: folder,
+      open: {
+        opened.append($0)
+        return fake
+      })
+    let track = HistoryMicrophoneTrack(
+      document: document(microphoneFile: "m.m4a", segments: [replyOfTheMicrophone(10, 12)]))
+    try recorder.toggle(id: UUID(), audioFile: "a.m4a", microphone: track)
+    XCTAssertNil(opened.last?.microphone, "the microphone file is missing")
+    recorder.stop()
+
+    try makeFile("m.m4a")
+    try recorder.toggle(id: UUID(), audioFile: "a.m4a", microphone: track)
+    XCTAssertEqual(opened.last?.microphone?.url.lastPathComponent, "m.m4a")
+    XCTAssertEqual(opened.last?.microphone?.intervals, track?.intervals)
+    recorder.stop()
+
+    try recorder.toggle(id: UUID(), audioFile: "a.m4a")
+    XCTAssertNil(opened.last?.microphone, "a record without a track plays as before")
+  }
+
+  func testSeekOfAPlayingMixKeepsThePlaybackAndJumps() throws {
+    try makeFile("a.m4a")
+    try makeFile("m.m4a")
+    let id = UUID()
+    let track = HistoryMicrophoneTrack(
+      document: document(microphoneFile: "m.m4a", segments: [replyOfTheMicrophone(10, 12)]))
+    try player.toggle(id: id, audioFile: "a.m4a", microphone: track)
+    fake.stopped = false
+    try player.seek(id: id, audioFile: "a.m4a", microphone: track, to: 30)
+    XCTAssertEqual(fake.currentTime, 30)
+    XCTAssertFalse(fake.stopped)
+    XCTAssertTrue(player.isPlaying(id))
+  }
+
+  func testBrokenMicrophoneFileFallsBackToTheSystemTrackAtTheSamePosition() throws {
+    try makeFile("a.m4a")
+    try makeFile("m.m4a")
+    var opened: [ArchivedAudioSource] = []
+    let fake = fake!
+    let recorder = HistoryPlaybackController(
+      directory: folder,
+      open: {
+        opened.append($0)
+        if $0.microphone != nil { throw CocoaError(.fileReadCorruptFile) }
+        return fake
+      })
+    let id = UUID()
+    let track = HistoryMicrophoneTrack(
+      document: document(microphoneFile: "m.m4a", segments: [replyOfTheMicrophone(10, 12)]))
+    try recorder.play(id: id, audioFile: "a.m4a", microphone: track, from: 30)
+    XCTAssertEqual(opened.map { $0.microphone != nil }, [true, false])
+    XCTAssertTrue(recorder.isPlaying(id))
+    XCTAssertTrue(fake.started)
+    XCTAssertEqual(fake.currentTime, 30)
+    recorder.stop()
+  }
+
+  func testUnplayableSystemFileStillThrowsWhenTheMicrophoneIsSkipped() throws {
+    try makeFile("a.m4a")
+    try makeFile("m.m4a")
+    let recorder = HistoryPlaybackController(
+      directory: folder, open: { _ in throw CocoaError(.fileReadCorruptFile) })
+    let track = HistoryMicrophoneTrack(
+      document: document(microphoneFile: "m.m4a", segments: [replyOfTheMicrophone(10, 12)]))
+    XCTAssertThrowsError(try recorder.toggle(id: UUID(), audioFile: "a.m4a", microphone: track))
+    XCTAssertNil(recorder.playingRecordID)
+  }
+
+  func testReplyWithAChannelAndNoSpeakerGivesTheMicrophoneTrack() {
+    let reply = TranscriptSegment(start: 10, end: 12, text: "x", channel: OwnVoice.channel)
+    XCTAssertNotNil(
+      HistoryMicrophoneTrack(document: document(microphoneFile: "m.m4a", segments: [reply])))
   }
 }

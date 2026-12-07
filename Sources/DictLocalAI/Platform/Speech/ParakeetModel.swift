@@ -6,7 +6,14 @@ import Foundation
 import Synchronization
 
 @RecognitionActor
-final class ParakeetModel {
+protocol SpeechTokenDecoding: AnyObject {
+  func decodeTokens(
+    samples: [Float], window: AudioWindow, cancelled: () -> Bool, includeContext: Bool
+  ) throws -> [RecognizedToken]
+}
+
+@RecognitionActor
+final class ParakeetModel: SpeechTokenDecoding {
   private let frontEnd: MLModel
   private let acoustic: MLModel
   private let prediction: MLModel
@@ -76,8 +83,10 @@ final class ParakeetModel {
     let length = try tensor([1], type: .int32)
     length[0] = NSNumber(value: samples.count)
     let features = try evaluate(frontEnd, ["audio_signal": signal, "audio_length": length])
+    if cancelled() { throw CancellationError() }
     let encoded = try evaluate(
       acoustic, ["mel": array(features, "mel"), "mel_length": array(features, "mel_length")])
+    if cancelled() { throw CancellationError() }
     let frames = try array(encoded, "encoder")
     guard frames.shape.count == 3 else {
       throw AppFailure("recognition.unexpected-model-dimensions")
@@ -96,6 +105,7 @@ final class ParakeetModel {
         frameInput[channel] = frames[[0, NSNumber(value: channel), NSNumber(value: frame)]]
       }
       let joined = try evaluate(decision, ["encoder_step": frameInput, "decoder_step": state])
+      if cancelled() { throw CancellationError() }
       let token = try array(joined, "top_k_ids")[0].intValue
       var advance = max(0, try array(joined, "duration")[0].intValue)
       if token == blank {
@@ -133,11 +143,11 @@ struct WindowSpeechResult: Sendable {
 
 @RecognitionActor
 final class WindowDecoder {
-  private let model: ParakeetModel
+  private let model: any SpeechTokenDecoding
   private var wordBoundaries = WordBoundarySelector()
   private let singleSpeaker: Bool
 
-  init(model: ParakeetModel, singleSpeaker: Bool = false) {
+  init(model: any SpeechTokenDecoding, singleSpeaker: Bool = false) {
     self.model = model
     self.singleSpeaker = singleSpeaker
   }
@@ -154,13 +164,32 @@ final class WindowDecoder {
     samples: [Float], window: AudioWindow, offset: Double,
     session: RecognitionSession
   ) throws -> WindowSpeechResult {
+    try decode(
+      samples: samples, window: window, offset: offset, session: session,
+      boundaries: &wordBoundaries, event: "window")
+  }
+
+  func previewText(
+    samples: [Float], window: AudioWindow, offset: Double, session: RecognitionSession
+  ) throws -> String {
+    var boundaries = wordBoundaries
+    let result = try decode(
+      samples: samples, window: window, offset: offset, session: session,
+      boundaries: &boundaries, event: "preview_window")
+    return result.segments.map(\.text).joined(separator: " ")
+  }
+
+  private func decode(
+    samples: [Float], window: AudioWindow, offset: Double,
+    session: RecognitionSession, boundaries: inout WordBoundarySelector, event: String
+  ) throws -> WindowSpeechResult {
     if session.cancelled { throw CancellationError() }
     let began = ProcessInfo.processInfo.systemUptime
     let allTokens = try model.decodeTokens(
       samples: samples, window: window, cancelled: { session.cancelled },
       includeContext: true
     ).map { RecognizedToken(time: $0.time + offset, piece: $0.piece) }
-    let selected = wordBoundaries.select(
+    let selected = boundaries.select(
       tokens: allTokens,
       start: offset + Double(window.keep.lowerBound) / 16_000,
       end: offset + Double(window.keep.upperBound) / 16_000,
@@ -171,7 +200,7 @@ final class WindowDecoder {
       : sqrt(
         samples.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(samples.count))
     DiagnosticLog.shared.event(
-      "asr", "window",
+      "asr", event,
       "raw_tokens=\(allTokens.count) selected_tokens=\(selected.tokens.count)"
         + " rms=\(String(format: "%.4f", energy))"
         + " seconds=\(String(format: "%.2f", ProcessInfo.processInfo.systemUptime - began))")
@@ -197,6 +226,7 @@ final class WindowDecoder {
 @RecognitionActor
 final class RecognitionService {
   nonisolated init() {}
+  nonisolated let ownerVoiceProvider = Mutex<(@Sendable () -> OwnerVoiceReference?)?>(nil)
   private var model: ParakeetModel?
   private var nemotronModels: Nemotron3Models?
   private var meetingNemotronModels: Nemotron3Models?
@@ -221,12 +251,13 @@ final class RecognitionService {
   }
 
   func makePipeline(
-    singleSpeaker: Bool = false,
+    singleSpeaker: Bool = false, ownVoice: Bool = false, ownerVoice: OwnerVoiceReference? = nil,
     onUpdate: @escaping @MainActor @Sendable ([TranscriptSegment], Double) -> Void,
     onFailure: @escaping @MainActor @Sendable (Error) -> Void,
     onFinalize: @escaping @MainActor @Sendable ([TranscriptSegment], DiarizationAudit) -> Void = {
       _, _ in
-    }
+    },
+    onOwnFinal: (@MainActor @Sendable (MicrophoneSpeakers.Final) -> Void)? = nil
   ) async throws -> MeetingRecognitionPipeline {
     guard let model else {
       throw AppFailure("recognition.the-speech-recognition-model-is")
@@ -236,8 +267,8 @@ final class RecognitionService {
     }
     return MeetingRecognitionPipeline(
       model: model, speakerModels: singleSpeaker ? nil : meetingNemotronModels,
-      singleSpeaker: singleSpeaker,
-      onUpdate: onUpdate, onFailure: onFailure, onFinalize: onFinalize)
+      singleSpeaker: singleSpeaker, ownVoice: ownVoice, ownerVoice: ownerVoice,
+      onUpdate: onUpdate, onFailure: onFailure, onFinalize: onFinalize, onOwnFinal: onOwnFinal)
   }
   func transcribeFile(
     _ url: URL, session: RecognitionSession,

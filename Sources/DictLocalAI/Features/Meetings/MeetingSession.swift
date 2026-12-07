@@ -2,7 +2,6 @@ import AppKit
 import Combine
 import DictApplication
 import DictCore
-import Synchronization
 import UniformTypeIdentifiers
 
 @MainActor
@@ -15,6 +14,7 @@ final class MeetingSession: ObservableObject {
   @Published private(set) var elapsed = 0
   @Published private(set) var systemAudioDetected = false
   @Published private(set) var systemAudioSilenceMinutes: Int?
+  @Published private(set) var ownVoiceStopped = false
   @Published private(set) var progress: Double?
   @Published private(set) var saveError = ""
   @Published private(set) var selectedMeeting: UUID?
@@ -27,15 +27,15 @@ final class MeetingSession: ObservableObject {
   private let preferences: Preferences
   private var capture: (any MeetingCapturing)?
   private var audio: HistoryAudioFile?
-  private let silence = Mutex(SilentAudioMonitor())
-  private var pipeline: (any MeetingRecognizingPipeline)?
+  private var ownVoiceAudio: HistoryAudioFile?
+  private var route: MeetingAudioRoute?
+  private var tracks: MeetingTracks?
   private var preparation: Task<Void, Never>?
   private var generation = UUID()
   private var began: TimeInterval = 0
   private var timer: Timer?
   private var observers: [NSObjectProtocol] = []
   private var subscriptions = Set<AnyCancellable>()
-
   private let matchSaved: @Sendable (UUID) -> Void
 
   init(
@@ -88,11 +88,14 @@ final class MeetingSession: ObservableObject {
       message = L10n.text("meeting.wait-for-the-model-and")
       return
     }
+    let ownVoice = preferences.recordOwnVoice && SystemPermissions.microphone == .authorized
     DiagnosticLog.shared.event(
-      "meeting", "start", "source=system audio=\(preferences.keepsAudio ? "saved" : "off")")
-    silence.withLock { $0 = SilentAudioMonitor() }
+      "meeting", "start",
+      "source=\(ownVoice ? "system+mic" : "system") audio=\(preferences.keepsAudio ? "saved" : "off")"
+    )
     generation = UUID()
     let id = generation
+    ownVoiceStopped = false
     state = .preparing
     unsaved = false
     saveError = ""
@@ -106,7 +109,8 @@ final class MeetingSession: ObservableObject {
     preparation = Task { @MainActor in
       do {
         try Task.checkCancellation()
-        let pipeline = try await recognizer.makeMeetingPipeline(
+        let tracks = try await MeetingTracks.make(
+          recognizer: recognizer, withOwnVoice: ownVoice,
           onUpdate: { [weak self] segments, until in
             guard let self, self.generation == id else { return }
             self.workflow.append(
@@ -119,40 +123,47 @@ final class MeetingSession: ObservableObject {
           },
           onFinalize: { [weak self] segments, audit in
             guard let self, self.generation == id else { return }
-            self.workflow.replaceSegments(segments, in: &self.transcript)
+            self.workflow.replaceSegments(
+              segments,
+              recognition: RecognitionProvenance.record(
+                segments: segments, audit: audit, preset: "fast32"),
+              in: &self.transcript)
             self.audit = audit
+          },
+          onOwnVoiceFailure: { [weak self] error in
+            guard let self, self.generation == id else { return }
+            self.reportOwnVoiceStopped("recognition_failed", error: error)
+          },
+          onPartial: { [weak self] segments in
+            guard let self, self.generation == id else { return }
+            self.workflow.replaceSegments(segments, in: &self.transcript)
           })
         guard generation == id, state == .preparing, !Task.isCancelled else {
-          pipeline.cancel()
+          tracks.cancel()
           return
         }
-        self.pipeline = pipeline
+        self.tracks = tracks
         let capture = makeCapture()
         self.capture = capture
-        let startedAt = Date()
-        let document = workflow.makeTranscript(
-          title: L10n.text(
-            "meeting.recording-title", startedAt.formatted(date: .numeric, time: .shortened)),
-          startedAt: startedAt)
-        transcript = document
-        selectedMeeting = workflow.beginAutosave(
-          document, enabled: preferences.saveHistory, onError: journalErrorHandler())
-        let audio = selectedMeeting.flatMap { recordID in
-          HistoryAudioFile.make(
-            kind: .meeting, enabled: preferences.keepsAudio,
-            onStored: { [workflow = workflow] name in
-              try workflow.linkAudio(name, to: recordID)
-            },
-            onOpened: { [workflow = workflow] name in
-              try workflow.markAudioInProgress(name, for: recordID)
-            })
-        }
+        let audio = HistoryAudioFile.make(kind: .meeting, enabled: preferences.keepsAudio)
         self.audio = audio
-        capture.onSamples = { [weak self] samples, time in
-          _ = pipeline.append(samples: samples, at: time)
-          audio?.write(samples, at: time)
-          guard let event = self?.silence.withLock({ $0.append(samples, at: time) }) else { return }
-          Task { @MainActor in self?.apply(silence: event, id: id) }
+        let route = MeetingAudioRoute(
+          pipeline: tracks.system, audio: audio,
+          onSilence: { [weak self] event in
+            Task { @MainActor in self?.apply(silence: event, id: id) }
+          })
+        self.route = route
+        capture.onSamples = { samples, time in route.receive(samples, at: time) }
+        if let ownVoicePipeline = tracks.ownVoice {
+          capture.ownVoiceMicrophone = preferences.microphone
+          let ownAudio = HistoryAudioFile.make(kind: .meeting, enabled: preferences.keepsAudio)
+          self.ownVoiceAudio = ownAudio
+          let ownRoute = MeetingAudioRoute(pipeline: ownVoicePipeline, audio: ownAudio)
+          capture.onOwnVoiceSamples = { samples, time in ownRoute.receive(samples, at: time) }
+          capture.onOwnVoiceFailure = { [weak self] _ in
+            guard let self, self.generation == id else { return }
+            self.reportOwnVoiceStopped("capture_failed")
+          }
         }
         capture.onSystemAudioDetected = { [weak self] in
           guard let self, self.generation == id else { return }
@@ -162,6 +173,16 @@ final class MeetingSession: ObservableObject {
           guard let self, self.generation == id else { return }
           self.stop(reason: reason)
         }
+        let startedAt = Date()
+        var document = workflow.makeTranscript(
+          title: L10n.text(
+            "meeting.recording-title", startedAt.formatted(date: .numeric, time: .shortened)),
+          startedAt: startedAt)
+        document.audioFileInProgress = audio?.name
+        document.ownVoiceAudioFileInProgress = ownVoiceAudio?.name
+        transcript = document
+        selectedMeeting = workflow.beginAutosave(
+          document, enabled: preferences.saveHistory, onError: journalErrorHandler())
         try await capture.start()
         try Task.checkCancellation()
         guard generation == id, state == .preparing else {
@@ -179,6 +200,14 @@ final class MeetingSession: ObservableObject {
       }
     }
   }
+  private func reportOwnVoiceStopped(_ reason: String, error: Error? = nil) {
+    guard state == .recording || state == .preparing, !ownVoiceStopped else { return }
+    ownVoiceStopped = true
+    DiagnosticLog.shared.event(
+      "meeting", "own_voice_stopped",
+      "reason=\(reason)\(error.map { " error_type=\(type(of: $0))" } ?? "")")
+  }
+
   private func apply(silence event: SilentAudioMonitor.Event, id: UUID) {
     guard generation == id, state == .recording else { return }
     switch event {
@@ -247,45 +276,49 @@ final class MeetingSession: ObservableObject {
       await capture?.stop()
       guard self.generation == id else { return }
       self.capture = nil
-      guard let pipeline = self.pipeline else {
+      guard let tracks = self.tracks else {
         self.finished(reason: reason)
         return
       }
-      pipeline.finish { [weak self] result in
+      tracks.finish { [weak self] result in
         guard let self, self.generation == id else { return }
         self.finished(reason: self.workflow.resolve(reason, result: result))
       }
     }
   }
 
-  // If queued record creation fails, there is no History entry to own the audio.
-  private func recordExists() -> Bool {
-    guard let id = selectedMeeting else { return false }
-    do { return try workflow.read(id) != nil } catch { return true }
-  }
-
   private func finished(reason: MeetingWorkflow.StopReason) {
-    pipeline = nil
+    tracks = nil
     preparation = nil
     systemAudioSilenceMinutes = nil
+    workflow.finalize(&transcript, elapsed: elapsed, reason: reason)
     var audioOutcome = audio == nil ? "off" : "kept"
-    if !recordExists() {
-      audio?.discard()
-      transcript?.audioFile = nil
-      if audio != nil { audioOutcome = "discarded" }
-    } else if audio?.finalizeSynchronously() == false {
-      transcript?.audioFile = nil
-      audioOutcome = "empty"
+    if let audio, let id = selectedMeeting {
+      let workflow = workflow
+      let matchSaved = matchSaved
+      audio.close(linking: { name in
+        try workflow.linkAudio(name, to: id)
+        matchSaved(id)
+      })
+    } else if let audio {
+      audio.discard()
+      audioOutcome = "discarded"
     }
     audio = nil
+    if let ownVoiceAudio {
+      if let id = selectedMeeting {
+        let workflow = workflow
+        ownVoiceAudio.close(linking: { name in try workflow.linkOwnVoiceAudio(name, to: id) })
+      } else {
+        ownVoiceAudio.discard()
+      }
+    }
+    ownVoiceAudio = nil
+    defer { route = nil }
     DiagnosticLog.shared.event(
       "meeting", "finished",
-      "segments=\(transcript?.segments.count ?? 0) audio=\(audioOutcome) silent_at_stop_seconds=\(silence.withLock { $0.ongoingSilenceSeconds })"
+      "segments=\(transcript?.segments.count ?? 0) audio=\(audioOutcome) silent_at_stop_seconds=\(route?.ongoingSilenceSeconds ?? 0)"
     )
-    workflow.finalize(&transcript, elapsed: elapsed, reason: reason)
-    if reason.isComplete, audioOutcome == "kept", let selectedMeeting {
-      matchSaved(selectedMeeting)
-    }
     if selectedMeeting != nil && saveError.isEmpty { unsaved = false }
     workflow.release()
     state = .idle
@@ -381,17 +414,27 @@ final class MeetingSession: ObservableObject {
   }
   func shutdown() {
     preparation?.cancel()
-    pipeline?.cancel()
+    tracks?.cancel()
     timer?.invalidate()
-    workflow.shutdown(elapsed: elapsed)
-    // Finalize the file before quitting to preserve the end of the recording.
     if let audio {
-      let began = ProcessInfo.processInfo.systemUptime
-      _ = audio.finalizeSynchronously()
-      let millis = Int((ProcessInfo.processInfo.systemUptime - began) * 1_000)
-      DiagnosticLog.shared.event("history-audio", "quit_wait", "kind=meeting ms=\(millis)")
+      if let id = selectedMeeting {
+        let workflow = workflow
+        audio.close(linking: { name in try workflow.linkAudio(name, to: id) })
+      } else {
+        audio.close()
+      }
     }
     audio = nil
+    if let ownVoiceAudio {
+      if let id = selectedMeeting {
+        let workflow = workflow
+        ownVoiceAudio.close(linking: { name in try workflow.linkOwnVoiceAudio(name, to: id) })
+      } else {
+        ownVoiceAudio.close()
+      }
+    }
+    ownVoiceAudio = nil
+    workflow.prepareShutdown(elapsed: elapsed)
     let capture = capture
     Task { await capture?.stop() }
   }

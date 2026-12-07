@@ -1,3 +1,4 @@
+import DictApplication
 import DictCore
 import FluidAudio
 import Foundation
@@ -26,25 +27,46 @@ final class MeetingRecognitionPipeline: Sendable {
   @RecognitionActor private var windows: [StoredWindow] = []
   @RecognitionActor private var slotIDs: [String: String] = [:]
   @RecognitionActor private var skippedWindows = ConsecutiveSkippedWindows()
+  @RecognitionActor var windowGate: (@Sendable (_ readStart: Double, _ readEnd: Double) -> Bool)?
   @RecognitionActor private let speakerModels: Nemotron3Models?
   private let singleSpeaker: Bool
-  private var channel: String { singleSpeaker ? "microphone" : "system" }
+  private let ownVoice: Bool
+  private let ownerVoice: OwnerVoiceReference?
+  @RecognitionActor private var speech: SpeechAudioStore?
+  private let onOwnFinal: (@MainActor @Sendable (MicrophoneSpeakers.Final) -> Void)?
+  private var channel: String { singleSpeaker || ownVoice ? "microphone" : "system" }
   private let onUpdate: @MainActor @Sendable ([TranscriptSegment], Double) -> Void
   private let onFailure: @MainActor @Sendable (Error) -> Void
   private let onFinalize: @MainActor @Sendable ([TranscriptSegment], DiarizationAudit) -> Void
 
   @RecognitionActor init(
-    model: ParakeetModel, speakerModels: Nemotron3Models?, singleSpeaker: Bool = false,
+    model: any SpeechTokenDecoding, speakerModels: Nemotron3Models?, singleSpeaker: Bool = false,
+    ownVoice: Bool = false, ownerVoice: OwnerVoiceReference? = nil,
     onUpdate: @escaping @MainActor @Sendable ([TranscriptSegment], Double) -> Void,
     onFailure: @escaping @MainActor @Sendable (Error) -> Void,
-    onFinalize: @escaping @MainActor @Sendable ([TranscriptSegment], DiarizationAudit) -> Void
+    onFinalize: @escaping @MainActor @Sendable ([TranscriptSegment], DiarizationAudit) -> Void,
+    onOwnFinal: (@MainActor @Sendable (MicrophoneSpeakers.Final) -> Void)? = nil
   ) {
     decoder = WindowDecoder(model: model, singleSpeaker: singleSpeaker)
     self.speakerModels = speakerModels
     self.singleSpeaker = singleSpeaker
+    self.ownVoice = ownVoice
+    self.ownerVoice = ownerVoice
+    self.onOwnFinal = onOwnFinal
     self.onUpdate = onUpdate
     self.onFailure = onFailure
     self.onFinalize = onFinalize
+  }
+
+  static func gateSkips(
+    _ gate: (@Sendable (Double, Double) -> Bool)?, readStart: Double, readEnd: Double
+  ) -> Bool {
+    guard let gate else { return false }
+    return !gate(readStart, readEnd)
+  }
+
+  func installWindowGate(_ gate: @escaping @Sendable (Double, Double) -> Bool) async {
+    await Task { @RecognitionActor in windowGate = gate }.value
   }
 
   @discardableResult
@@ -52,7 +74,11 @@ final class MeetingRecognitionPipeline: Sendable {
     state.withLock { value -> Bool in
       guard !session.cancelled, !value.finishing, value.failure == nil else { return false }
       do {
-        try value.buffer.append(samples, at: time)
+        let place = try value.buffer.append(samples, at: time)
+        if place.rewound > 0 {
+          DiagnosticLog.shared.event(
+            "pipeline", "clock_rewound", "track=\(channel) samples=\(place.rewound)")
+        }
         schedule(&value)
         return true
       } catch {
@@ -72,6 +98,8 @@ final class MeetingRecognitionPipeline: Sendable {
     value.scheduled = true
     Task { @RecognitionActor in await drain() }
   }
+
+  var bufferedSamples: Int { state.withLock { $0.buffer.count } }
 
   func finish(completion: @escaping @MainActor @Sendable (Result<Void, Error>) -> Void) {
     DiagnosticLog.shared.event("pipeline", "finish_requested")
@@ -143,10 +171,8 @@ final class MeetingRecognitionPipeline: Sendable {
     let duration = max(
       windows.map(\.end).max() ?? 0,
       turns.map(\.end).max() ?? 0)
-    var settings = OfflineTranscriptAligner.Settings()
-    settings.renumberSpeakers = false
-    let aligned = OfflineTranscriptAligner(settings: settings).detailedAlignment(
-      tokens: tokens, turns: turns, duration: duration)
+    let aligner = OfflineTranscriptAligner(settings: Self.alignerSettings(microphone: ownVoice))
+    let aligned = aligner.detailedAlignment(tokens: tokens, turns: turns, duration: duration)
     let result = aligned.segments.map {
       TranscriptSegment(
         start: $0.start, end: $0.end, text: $0.text, speakerID: $0.speakerID, channel: channel)
@@ -188,7 +214,63 @@ final class MeetingRecognitionPipeline: Sendable {
         fluidAudioCommit: "503b4bd1bbf7220882de39fe8ae6716aae4132da",
         speakerSlots: 8, outputFrameSeconds: 0.01,
         activityThreshold: 0.5, minimumTurnSeconds: 0.12))
-    return (result, audit)
+    return (ownVoice ? Self.withWords(result, aligned.words) : result, audit)
+  }
+
+  static func alignerSettings(microphone: Bool) -> OfflineTranscriptAligner.Settings {
+    var settings = OfflineTranscriptAligner.Settings()
+    settings.renumberSpeakers = false
+    settings.bridgeUnnamedPieces = !microphone
+    return settings
+  }
+
+  static func withWords(
+    _ segments: [TranscriptSegment], _ words: [DiarizationAudit.Word]
+  ) -> [TranscriptSegment] {
+    var index = 0
+    return segments.enumerated().map { position, segment in
+      let limit = position + 1 < segments.count ? segments[position + 1].start : Double.infinity
+      var items: [TimedWord] = []
+      while index < words.count, words[index].start < limit {
+        let word = words[index]
+        items.append(TimedWord(text: word.text, start: word.start, end: word.end))
+        index += 1
+      }
+      return TranscriptSegment(
+        start: segment.start, end: segment.end, text: segment.text, speakerID: segment.speakerID,
+        channel: segment.channel, words: items)
+    }
+  }
+
+  @RecognitionActor private static func ownerSimilarity(
+    of segments: [TranscriptSegment], owner: OwnerVoiceReference, store: SpeechAudioStore
+  ) -> [String: Double] {
+    do {
+      let voice = try owner.makeVoice()
+      let similarity = try MicrophoneSpeakers.ownerSimilarity(
+        segments: segments, matcher: try owner.matcher()
+      ) { parts in
+        let audio = parts.flatMap { store.samples(from: $0.start, to: $0.end) }
+        return try voice.vector(
+          samples: audio, start: 0, end: Double(audio.count) / Double(AudioWindow.sampleRate))
+      }
+      DiagnosticLog.shared.event(
+        "microphone-speakers", "owner_match",
+        "clusters=\(MicrophoneSpeakers.clusters(of: segments).count) matched=\(similarity.count)")
+      return similarity
+    } catch {
+      DiagnosticLog.shared.event(
+        "microphone-speakers", "owner_match_failed", "error_type=\(type(of: error))")
+      return [:]
+    }
+  }
+
+  @RecognitionActor private func ownerMeasure() -> MicrophoneSpeakers.Final.Similarity? {
+    guard let owner = ownerVoice, let store = speech else { return nil }
+    return { segments in
+      defer { store.discard() }
+      return await Self.ownerSimilarity(of: segments, owner: owner, store: store)
+    }
   }
 
   @RecognitionActor private func reportSkippedWindows() {
@@ -222,13 +304,23 @@ final class MeetingRecognitionPipeline: Sendable {
         if session.cancelled {
           diarizer = nil
           windows.removeAll()
+          speech?.discard()
+          speech = nil
           return
         }
         if terminal && !singleSpeaker && !finalized {
           finalized = true
           do {
             let final = try finishSpeakers()
-            await onFinalize(final.segments, final.audit)
+            if ownVoice {
+              let measure = ownerMeasure()
+              await onOwnFinal?(
+                .init(
+                  segments: final.segments, hasOwnerSample: measure != nil,
+                  similarity: measure ?? { _ in [:] }))
+            } else {
+              await onFinalize(final.segments, final.audit)
+            }
           } catch {
             terminalError = terminalError ?? error
             DiagnosticLog.shared.event(
@@ -247,18 +339,25 @@ final class MeetingRecognitionPipeline: Sendable {
           diarizer = nil
           windows.removeAll()
           slotIDs.removeAll()
+          speech = nil
         }
         return
       }
       do {
         let decoded: WindowSpeechResult
-        if ZeroSampleAudio.isSilent(samples) {
-          // Keep the window's timestamp when bypassing speech recognition.
+        let silent = ZeroSampleAudio.isSilent(samples)
+        let rate = Double(AudioWindow.sampleRate)
+        let gated =
+          !silent
+          && Self.gateSkips(
+            windowGate, readStart: offset + Double(window.read.lowerBound) / rate,
+            readEnd: offset + Double(window.read.upperBound) / rate)
+        if silent || gated {
           decoded = WindowSpeechResult(
             segments: [], tokens: [],
             start: offset + Double(window.keep.lowerBound) / 16_000,
             end: offset + Double(window.keep.upperBound) / 16_000)
-          if skippedWindows.skip() {
+          if silent && skippedWindows.skip() {
             DiagnosticLog.shared.event("asr", "window_skipped", "reason=digital_silence")
           }
         } else {
@@ -295,7 +394,16 @@ final class MeetingRecognitionPipeline: Sendable {
             tokens: decoded.tokens,
             start: decoded.start, end: decoded.end)
           windows.append(stored)
-          segments = attribute(stored)
+          if ownVoice {
+            if ownerVoice != nil, !decoded.tokens.isEmpty {
+              let store = speech ?? SpeechAudioStore()
+              speech = store
+              store.add(samples[localStart..<localEnd], at: ownedStart)
+            }
+            segments = OwnVoice.utterances(tokens: decoded.tokens, windowEnd: decoded.end)
+          } else {
+            segments = attribute(stored)
+          }
         }
         if !session.cancelled {
           DiagnosticLog.shared.event(

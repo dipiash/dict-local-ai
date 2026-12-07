@@ -27,6 +27,23 @@ final class TranscriptPresentationTests: IsolatedTestCase {
     }
   }
 
+  func testMicrophoneSlotsAreNamedMicNInBothLanguages() throws {
+    var transcript = FileTranscript(source: "call.wav", duration: 10)
+    transcript.segments = [
+      .init(start: 0, end: 1, text: "a", speakerID: "mic-1", channel: "microphone"),
+      .init(start: 2, end: 3, text: "b", speakerID: "mic-2", channel: "microphone"),
+      .init(start: 4, end: 5, text: "c", speakerID: "me", channel: "microphone"),
+    ]
+    let en = transcript.plainText(using: try formatter("en"))
+    XCTAssertTrue(en.contains("[Microphone] Mic 1: a"))
+    XCTAssertTrue(en.contains("[Microphone] Mic 2: b"))
+    XCTAssertTrue(en.contains("[Microphone] Me: c"))
+    let ru = transcript.plainText(using: try formatter("ru"))
+    XCTAssertTrue(ru.contains("[Микрофон] Микрофон 1: a"))
+    XCTAssertTrue(ru.contains("[Микрофон] Микрофон 2: b"))
+    XCTAssertTrue(ru.contains("[Микрофон] Я: c"))
+  }
+
   func testASROnlyReportOmitsSpeakerLabels() throws {
     var transcript = FileTranscript(source: "speech.wav", duration: 1)
     transcript.speakerRecognitionEnabled = false

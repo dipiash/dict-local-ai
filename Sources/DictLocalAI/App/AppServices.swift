@@ -40,6 +40,7 @@ final class AppServices: ObservableObject {
   init(hotkeys: Hotkeys = Hotkeys(tapDriver: .system)) {
     self.hotkeys = hotkeys
     let service = Self.peopleService
+    recognizer.ownerVoiceProvider.withLock { $0 = { service.ownerVoiceReference() } }
     service.automaticNaming.withLock { $0 = preferences.nameSpeakersAutomatically }
     namingSubscription = preferences.$nameSpeakersAutomatically.dropFirst().sink { value in
       service.automaticNaming.withLock { $0 = value }

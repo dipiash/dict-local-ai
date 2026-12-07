@@ -10,6 +10,7 @@ final class JSONPreferences: PreferencesStorage {
     var historyAudio: Bool?
     var restoreClipboard: Bool?
     var nameSpeakersAutomatically: Bool?
+    var recordOwnVoice: Bool?
     var microphone: String?
     var hold: Shortcut?
     var toggle: Shortcut?
@@ -48,6 +49,11 @@ final class JSONPreferences: PreferencesStorage {
   var nameSpeakersAutomatically: Bool {
     get { values.nameSpeakersAutomatically ?? false }
     set { update { $0.nameSpeakersAutomatically = newValue } }
+  }
+
+  var recordOwnVoice: Bool {
+    get { values.recordOwnVoice ?? true }
+    set { update { $0.recordOwnVoice = newValue } }
   }
 
   var microphone: String {
