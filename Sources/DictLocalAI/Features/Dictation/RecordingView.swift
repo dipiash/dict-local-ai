@@ -1,4 +1,5 @@
 import AppKit
+import DictApplication
 import DictCore
 import ServiceManagement
 import SwiftUI
@@ -84,10 +85,28 @@ struct RecordingView: View {
         TranscriptResultView(transcript: transcript).frame(
           maxHeight: DesignTokens.Layout.recordingPanelHeight)
       }
+      if controller.phase == .recording, !controller.preview.isEmpty {
+        LivePreviewLines(text: controller.preview)
+          .accessibilityIdentifier("recording-live-preview")
+      }
     }
     .padding(DesignTokens.Spacing.m).frame(width: DesignTokens.Layout.recordingPanelWidth)
     .background(
       .regularMaterial, in: RoundedRectangle(cornerRadius: DesignTokens.Layout.recordingPanelRadius)
     )
+  }
+}
+
+struct LivePreviewLines: View {
+  let text: String
+
+  var body: some View {
+    Text(" ").font(AppStyle.body).lineLimit(2, reservesSpace: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .overlay(alignment: .bottomLeading) {
+        Text(LivePreviewText.tail(of: text)).font(AppStyle.body).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .clipped()
   }
 }

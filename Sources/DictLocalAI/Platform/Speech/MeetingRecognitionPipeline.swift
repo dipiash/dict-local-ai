@@ -9,6 +9,10 @@ final class MeetingRecognitionPipeline: Sendable {
     var buffer = MeetingAudioBuffer()
     var scheduled = false
     var finishing = false
+    var generation = 0
+    var previewing = false
+    var previewPass: RecognitionSession?
+    var previewDecoding = false
     var failure: Error?
     var waiters: [CheckedContinuation<Void, Never>] = []
     var completion: (@MainActor @Sendable (Result<Void, Error>) -> Void)?
@@ -75,6 +79,7 @@ final class MeetingRecognitionPipeline: Sendable {
       guard !session.cancelled, !value.finishing, value.failure == nil else { return false }
       do {
         let place = try value.buffer.append(samples, at: time)
+        if value.buffer.hasReadyWindow { value.previewPass?.cancel() }
         if place.rewound > 0 {
           DiagnosticLog.shared.event(
             "pipeline", "clock_rewound", "track=\(channel) samples=\(place.rewound)")
@@ -99,11 +104,65 @@ final class MeetingRecognitionPipeline: Sendable {
     Task { @RecognitionActor in await drain() }
   }
 
+  @discardableResult
+  func requestPreview(completion: @escaping @MainActor @Sendable (String, Int) -> Void) -> Bool {
+    let pass = RecognitionSession()
+    let job = state.withLock { value -> ([Float], AudioWindow, Double, Int)? in
+      guard !session.cancelled, !value.finishing, value.failure == nil, !value.previewing,
+        !value.buffer.hasReadyWindow, let tail = value.buffer.peekTail()
+      else { return nil }
+      value.previewing = true
+      value.previewPass = pass
+      return (tail.samples, tail.window, tail.offset, value.generation)
+    }
+    guard let (samples, window, offset, generation) = job else { return false }
+    Task { @RecognitionActor in
+      let wanted = state.withLock { value -> Bool in
+        let wanted =
+          value.generation == generation && !value.buffer.hasReadyWindow && !value.finishing
+          && !pass.cancelled
+        value.previewDecoding = wanted
+        return wanted
+      }
+      var text: String?
+      if wanted {
+        do {
+          text = try autoreleasepool {
+            try decoder.previewText(
+              samples: samples, window: window, offset: offset, session: pass)
+          }
+        } catch is CancellationError {
+        } catch {
+          DiagnosticLog.shared.event("pipeline", "preview_failed", "error_type=\(type(of: error))")
+        }
+      }
+      let current = state.withLock { value -> Bool in
+        value.previewing = false
+        value.previewDecoding = false
+        value.previewPass = nil
+        return value.generation == generation && !value.finishing && !session.cancelled
+          && !pass.cancelled
+      }
+      if let text, current { await completion(text, generation) }
+    }
+    return true
+  }
+
   var bufferedSamples: Int { state.withLock { $0.buffer.count } }
+
+  @discardableResult
+  func cancelPreview() -> PreviewPassState {
+    state.withLock { value in
+      defer { value.previewPass?.cancel() }
+      if value.previewDecoding { return .decoding }
+      return value.previewing ? .queued : .idle
+    }
+  }
 
   func finish(completion: @escaping @MainActor @Sendable (Result<Void, Error>) -> Void) {
     DiagnosticLog.shared.event("pipeline", "finish_requested")
     state.withLock {
+      $0.previewPass?.cancel()
       $0.finishing = true
       $0.completion = completion
       schedule(&$0)
@@ -114,6 +173,7 @@ final class MeetingRecognitionPipeline: Sendable {
     DiagnosticLog.shared.event("pipeline", "cancel")
     session.cancel()
     state.withLock {
+      $0.previewPass?.cancel()
       $0.buffer = MeetingAudioBuffer()
       $0.completion = nil
     }
@@ -287,6 +347,7 @@ final class MeetingRecognitionPipeline: Sendable {
         if !session.cancelled, value.failure == nil,
           let batch = value.buffer.take(final: value.finishing)
         {
+          value.generation += 1
           return (batch.samples, batch.window, batch.offset)
         }
         value.scheduled = false

@@ -134,7 +134,10 @@ public protocol DictationRecognizingPipeline: Sendable {
   func finish(completion: @escaping @MainActor @Sendable (Result<Void, Error>) -> Void)
   func cancel()
   func waitForDrain() async
-
+  @discardableResult
+  func requestPreview(completion: @escaping @MainActor @Sendable (String, Int) -> Void) -> Bool
+  @discardableResult
+  func cancelPreview() -> PreviewPassState
 }
 
 public enum PreviewPassState: String, Sendable {

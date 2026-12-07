@@ -8,9 +8,14 @@ protocol PreferencesStorage: AnyObject {
   var restoreClipboard: Bool { get set }
   var nameSpeakersAutomatically: Bool { get set }
   var recordOwnVoice: Bool { get set }
+  var showLivePreview: Bool { get set }
   var microphone: String { get set }
   var hold: Shortcut { get set }
   var toggle: Shortcut { get set }
+}
+
+enum PreferenceDefaults {
+  static let showLivePreview = true
 }
 
 @MainActor
@@ -21,6 +26,7 @@ final class UserDefaultsPreferences: PreferencesStorage {
     self.defaults = defaults
     defaults.register(defaults: [
       "enabled": true, "history": true, "historyAudio": true, "restoreClipboard": true,
+      "showLivePreview": PreferenceDefaults.showLivePreview,
       "recordOwnVoice": true,
     ])
   }
@@ -53,6 +59,11 @@ final class UserDefaultsPreferences: PreferencesStorage {
   var recordOwnVoice: Bool {
     get { defaults.bool(forKey: "recordOwnVoice") }
     set { defaults.set(newValue, forKey: "recordOwnVoice") }
+  }
+
+  var showLivePreview: Bool {
+    get { defaults.bool(forKey: "showLivePreview") }
+    set { defaults.set(newValue, forKey: "showLivePreview") }
   }
 
   var microphone: String {

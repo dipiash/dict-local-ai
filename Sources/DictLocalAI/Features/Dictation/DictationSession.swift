@@ -25,6 +25,9 @@ final class DictationSession: ObservableObject {
   }
   @Published private(set) var message = ""
   @Published private(set) var text = ""
+  @Published private(set) var preview = ""
+  private var previewState = LivePreviewState()
+  private var windowsDelivered = 0
   @Published var scratchpad = ""
   var internalEditorFocused = false
   private var internalEditorWasTarget = false
@@ -105,6 +108,9 @@ final class DictationSession: ObservableObject {
     }
     preferences.$hold.sink { [weak self] in self?.hotkeys.hold = $0 }.store(in: &subscriptions)
     preferences.$toggle.sink { [weak self] in self?.hotkeys.toggle = $0 }.store(in: &subscriptions)
+    preferences.$showLivePreview.dropFirst().sink { [weak self] shown in
+      if !shown { self?.clearPreview() }
+    }.store(in: &subscriptions)
     preferences.$enabled.sink { [weak self] enabled in
       self?.hotkeys.enabled = enabled
       if !enabled { self?.cancel() }
@@ -185,6 +191,9 @@ final class DictationSession: ObservableObject {
             guard let self, self.session === current, !current.cancelled else { return }
             self.transcript?.segments.append(contentsOf: segments)
             self.transcript?.processedUntil = end
+            self.windowsDelivered += 1
+            self.previewState.windowDelivered(count: self.windowsDelivered)
+            self.preview = self.previewState.text
             self.workflow.appendToRecord(segments, until: end)
             self.lastWindowUpdate = ProcessInfo.processInfo.systemUptime
             DiagnosticLog.shared.event(
@@ -229,6 +238,8 @@ final class DictationSession: ObservableObject {
         transcript?.startedAt = Date()
         message = L10n.text("dictation.listening")
         sentSamples = 0
+        windowsDelivered = 0
+        previewState = LivePreviewState()
         openRecording()
         allowInsertion = !pasteSuppressed
         phase = .recording
@@ -320,12 +331,35 @@ final class DictationSession: ObservableObject {
         samples: delta, at: Double(sentSamples - delta.count) / 16_000)
       if accepted == false { DiagnosticLog.shared.event("dictation", "audio_backpressure") }
     }
+    requestPreview()
     if elapsed > 15, ticks % 25 == 0,
       ProcessInfo.processInfo.systemUptime - lastWindowUpdate > 25
     {
       DiagnosticLog.shared.event("dictation", "asr_no_updates", "elapsed=\(elapsed)")
     }
     if workflow.shouldFinish(elapsed: elapsed, sampleCount: audio.count) { finish() }
+  }
+  private func requestPreview() {
+    guard preferences.showLivePreview else {
+      if !preview.isEmpty { clearPreview() }
+      return
+    }
+    guard let current = session,
+      let token = previewState.request(at: ProcessInfo.processInfo.systemUptime)
+    else { return }
+    pipeline?.requestPreview { [weak self] text, generation in
+      guard let self, self.session === current, self.phase == .recording,
+        self.preferences.showLivePreview,
+        self.previewState.deliver(text, token: token, generation: generation)
+      else { return }
+      self.preview = text
+      DiagnosticLog.shared.event("dictation", "preview", "chars=\(text.count)")
+    }
+  }
+  private func clearPreview() {
+    previewState.clear()
+    preview = ""
+    pipeline?.cancelPreview()
   }
   func finishWithoutPaste() {
     guard holdMode.endsOnRelease else { return }
@@ -347,6 +381,7 @@ final class DictationSession: ObservableObject {
     phase = .processing
     message = L10n.text("dictation.recognizing")
     level = 0
+    clearPreview()
     let requestID = audioRequestID
     Task { [weak self] in
       guard let self else { return }
@@ -571,6 +606,7 @@ final class DictationSession: ObservableObject {
     phase = .interrupted
     message = reason
     level = 0
+    clearPreview()
     onHidePanel()
     onShowActionResult()
   }
@@ -595,6 +631,7 @@ final class DictationSession: ObservableObject {
     preparation?.cancel()
     phase = .idle
     text = ""
+    clearPreview()
     message = ""
     level = 0
     completionTarget = nil

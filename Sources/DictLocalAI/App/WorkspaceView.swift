@@ -483,6 +483,10 @@ struct WorkspaceView: View {
           title: L10n.text("settings.restore-clipboard"), isOn: $preferences.restoreClipboard)
         Text(L10n.text("settings.restore-clipboard-hint"))
           .font(AppStyle.caption).foregroundStyle(.secondary)
+        SettingsToggleRow(
+          title: L10n.text("settings.show-live-preview"), isOn: $preferences.showLivePreview)
+        Text(L10n.text("settings.show-live-preview-hint"))
+          .font(AppStyle.caption).foregroundStyle(.secondary)
       }
       SettingsSection(L10n.text("settings.readiness")) {
         HStack {
