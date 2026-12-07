@@ -41,6 +41,14 @@ final class TestIsolationTests: IsolatedTestCase {
       TestBootstrap.problem("X", path: link.appendingPathComponent("sub").path, live: real))
   }
 
+  func testRelativeSymlinkIntoAnUncreatedLiveFolderIsRefused() throws {
+    let root = try temporaryFolder()
+    let live = root.appendingPathComponent("uncreated", isDirectory: true)
+    let link = root.appendingPathComponent("link")
+    try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "uncreated")
+    XCTAssertNotNil(TestBootstrap.problem("X", path: link.path, live: live))
+  }
+
   func testTestRootInsideOrAtTheLiveFoldersIsRefusedBeforeAnythingIsCreated() throws {
     let root = try temporaryFolder()
     let liveData = root.appendingPathComponent("AppSupport/Dict Local AI", isDirectory: true)

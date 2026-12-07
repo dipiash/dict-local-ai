@@ -20,7 +20,8 @@ enum TestBootstrap {
       let target = try? FileManager.default.destinationOfSymbolicLink(atPath: candidate.path)
     else { return candidate.standardizedFileURL }
     // Resolve links even when their destinations do not exist on a clean test runner.
-    let destination = URL(fileURLWithPath: target, relativeTo: directory)
+    let base = URL(fileURLWithPath: directory.path, isDirectory: true)
+    let destination = URL(fileURLWithPath: target, relativeTo: base)
     return resolve(destination.absoluteURL, followedLinks: followedLinks + 1)
   }
 
