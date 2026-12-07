@@ -24,7 +24,12 @@ extension CGSize {
 }
 
 private final class PanelHostingView<Content: View>: NSHostingView<Content> {
+  var onSizeChange: (() -> Void)?
   override var mouseDownCanMoveWindow: Bool { true }
+  override func invalidateIntrinsicContentSize() {
+    super.invalidateIntrinsicContentSize()
+    onSizeChange?()
+  }
 }
 
 @MainActor
@@ -90,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     panel.hidesOnDeactivate = false
     panel.isMovableByWindowBackground = true
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    panel.contentView = PanelHostingView(rootView: RecordingView(controller: controller.dictation))
+    panel.contentView = panelContent(RecordingView(controller: controller.dictation))
     controller.dictation.objectWillChange.sink { [weak self] _ in
       DispatchQueue.main.async { self?.fitPanelToContent() }
     }.store(in: &subscriptions)
@@ -121,16 +126,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     controller.meeting.$state.dropFirst().sink { [weak self] state in
       guard let self else { return }
       if state == .recording {
-        self.panel.contentView = PanelHostingView(
-          rootView: MeetingRecordingView(
+        self.panel.contentView = self.panelContent(
+          MeetingRecordingView(
             controller: self.controller.meeting, dictation: self.controller.dictation))
         self.status.button?.contentTintColor = .systemRed
         self.showPanel()
       } else if state == .idle {
         self.panel.orderOut(nil)
         self.status.button?.contentTintColor = nil
-        self.panel.contentView = PanelHostingView(
-          rootView: RecordingView(controller: self.controller.dictation))
+        self.panel.contentView = self.panelContent(
+          RecordingView(controller: self.controller.dictation))
       }
     }.store(in: &subscriptions)
     controller.refreshPermissions()
@@ -438,6 +443,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
   func applicationDidResignActive(_ notification: Notification) {
     UsageTelemetry.lifecycle(.appDeactivated, section: controller.router.selected)
+  }
+
+  private func panelContent<Content: View>(_ view: Content) -> NSView {
+    let host = PanelHostingView(rootView: view)
+    host.sizingOptions = []
+    host.onSizeChange = { [weak self] in DispatchQueue.main.async { self?.fitPanelToContent() } }
+    return host
   }
 
   private func fitPanelToContent() {

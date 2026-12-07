@@ -11,6 +11,7 @@ final class JSONPreferences: PreferencesStorage {
     var restoreClipboard: Bool?
     var nameSpeakersAutomatically: Bool?
     var recordOwnVoice: Bool?
+    var showLivePreview: Bool?
     var microphone: String?
     var hold: Shortcut?
     var toggle: Shortcut?
@@ -54,6 +55,11 @@ final class JSONPreferences: PreferencesStorage {
   var recordOwnVoice: Bool {
     get { values.recordOwnVoice ?? true }
     set { update { $0.recordOwnVoice = newValue } }
+  }
+
+  var showLivePreview: Bool {
+    get { values.showLivePreview ?? PreferenceDefaults.showLivePreview }
+    set { update { $0.showLivePreview = newValue } }
   }
 
   var microphone: String {

@@ -48,6 +48,15 @@ final class Preferences: ObservableObject {
     }
   }
 
+  @Published var showLivePreview: Bool {
+    didSet {
+      storage.showLivePreview = showLivePreview
+      if oldValue != showLivePreview {
+        UsageTelemetry.action(.settings, .toggleLivePreview, value: showLivePreview)
+      }
+    }
+  }
+
   @Published var microphone: String {
     didSet {
       storage.microphone = microphone
@@ -79,6 +88,7 @@ final class Preferences: ObservableObject {
     saveAudio = storage.saveAudio
     restoreClipboard = storage.restoreClipboard
     microphone = storage.microphone
+    showLivePreview = storage.showLivePreview
     recordOwnVoice = storage.recordOwnVoice
     nameSpeakersAutomatically = storage.nameSpeakersAutomatically
     hold = storage.hold

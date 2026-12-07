@@ -20,12 +20,14 @@ enum RecognitionCommand: Equatable {
   case run(RecognitionOptions)
   case mixPlayback(PlaybackMixOptions)
   case export(recordingID: String, output: String)
+  case measureDictation(audio: String, runs: Int, output: String, longAudio: String?, longRuns: Int)
   case invalid(String)
 }
 
 enum RecognitionArguments {
   static let flag = "--recognize-audio"
   static let exportFlag = "--export-recognition-report"
+  static let measureFlag = "--measure-dictation-latency"
   static let mixFlag = "--mix-playback-audio"
   static let usage = """
     Usage: DictLocalAI --recognize-audio <audio-file> --recognition-mode file|meeting --report-json <json-file> [--microphone-audio <audio-file>]
@@ -43,6 +45,24 @@ enum RecognitionArguments {
         !rest[2].hasPrefix("--")
       else { return .invalid("Usage: --export-recognition-report <id> --report-json <file>") }
       return .export(recordingID: rest[0], output: rest[2])
+    }
+    if let index = arguments.firstIndex(of: measureFlag) {
+      let rest = Array(arguments[(index + 1)...])
+      let usage =
+        "Usage: \(measureFlag) <audio-file> --runs <count, at least 1> --report-json <json-file>"
+        + " [--long-audio <audio-file> --long-runs <count, at least 1>]"
+      guard rest.count == 5 || rest.count == 9, !rest[0].hasPrefix("--"), rest[1] == "--runs",
+        let runs = Int(rest[2]), runs >= 1, rest[3] == "--report-json", !rest[4].hasPrefix("--")
+      else { return .invalid(usage) }
+      if rest.count == 5 {
+        return .measureDictation(
+          audio: rest[0], runs: runs, output: rest[4], longAudio: nil, longRuns: 0)
+      }
+      guard rest[5] == "--long-audio", !rest[6].hasPrefix("--"), rest[7] == "--long-runs",
+        let longRuns = Int(rest[8]), longRuns >= 1
+      else { return .invalid(usage) }
+      return .measureDictation(
+        audio: rest[0], runs: runs, output: rest[4], longAudio: rest[6], longRuns: longRuns)
     }
     if let index = arguments.firstIndex(of: mixFlag) {
       return PlaybackMixOptions.parse(Array(arguments[(index + 1)...]))
@@ -174,6 +194,19 @@ enum RecognitionCommandRunner {
     case .mixPlayback(let options):
       Task { @MainActor in exit(await PlaybackMixRunner.run(options)) }
       dispatchMain()
+    case .measureDictation(let audio, let runs, let output, let longAudio, let longRuns):
+      setenv(
+        "DICT_LOG_DIR",
+        FileManager.default.temporaryDirectory
+          .appendingPathComponent("dict-headless-logs")
+          .appendingPathComponent(UUID().uuidString).path,
+        0)
+      Task { @MainActor in
+        exit(
+          await DictationLatencyMeasurement.run(
+            audio: audio, runs: runs, output: output, longAudio: longAudio, longRuns: longRuns))
+      }
+      dispatchMain()
     case .run(let options):
       // Keep measurement logs out of the app's own log folder; a folder set by the caller wins.
       setenv(
@@ -233,7 +266,7 @@ enum RecognitionCommandRunner {
   }
 
   // Restore installed models from their local receipts without fetching files.
-  private static func loadModels(
+  static func loadModels(
     into recognizer: RecognitionService, report: inout RecognitionReport, mode: RecognitionMode
   ) async throws {
     var loaded: Set<ManagedModel> = []
