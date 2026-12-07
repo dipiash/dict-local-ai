@@ -50,9 +50,10 @@ class SileroBundleTests(unittest.TestCase):
         folder, files = CHECKER.pinned()
         paths = [f"Resources/Models/{folder}/{name}" for name in files]
         ignored = subprocess.run(
-            ["git", "check-ignore", *paths], cwd=ROOT, capture_output=True, text=True
+            ["git", "-c", f"safe.directory={ROOT}", "check-ignore", "--no-index", *paths],
+            cwd=ROOT, capture_output=True, text=True,
         )
-        self.assertEqual(ignored.returncode, 1, ignored.stdout)
+        self.assertEqual(ignored.returncode, 1, ignored.stdout + ignored.stderr)
         self.assertEqual(len(paths), 5)
 
 
