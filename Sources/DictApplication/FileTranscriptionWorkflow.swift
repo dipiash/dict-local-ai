@@ -53,6 +53,14 @@ public final class FileTranscriptionWorkflow {
     self.writer = writer
   }
 
+  public nonisolated func linkAudio(_ name: String, to id: UUID) throws {
+    try writer().setAudioReference(id: id, name: name)
+  }
+
+  public nonisolated func markAudioInProgress(_ name: String, for id: UUID) throws {
+    try writer().setAudioInProgress(id: id, name: name)
+  }
+
   public func blocker(
     ready: () -> Bool, identifySpeakers: Bool, speakerModelsReady: () -> Bool
   ) -> Blocker? {
@@ -129,11 +137,13 @@ public final class FileTranscriptionWorkflow {
   }
 
   @discardableResult
-  public func saveIfEligible(_ transcript: FileTranscript?, enabled: Bool) throws -> Bool {
+  public func saveIfEligible(_ transcript: FileTranscript?, enabled: Bool, id: UUID = UUID()) throws
+    -> Bool
+  {
     guard enabled, let transcript, !transcript.segments.isEmpty, transcript.processedUntil > 0
     else { return false }
     _ = try writer().create(
-      transcript, category: .file, id: UUID(), date: transcript.startedAt ?? Date())
+      transcript, category: .file, id: id, date: transcript.startedAt ?? Date())
     return true
   }
 }

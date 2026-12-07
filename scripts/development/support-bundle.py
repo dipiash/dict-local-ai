@@ -87,6 +87,7 @@ SCHEMA = {
     "history-audio/stopped_backlog": {"limit_frames": SAMPLES}, "history-audio/unlink_failed": {},
     "history-audio/removed_all": {"files": COUNT, "mb": SECONDS, "skipped_active": COUNT},
     "history-db/open_ok": {"schema": 99, "wal": "bool"},
+    "history-db/audio_recovery_failed": {},
     "history-db/initialization_failed": {}, "history-db/audio_removed": {"files": COUNT},
     "history-meeting/autosave_failed": {}, "history-meeting/recovery_failed": {},
     "history-meeting/create_retry": {"attempt": COUNT},

@@ -146,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       [weak self] _ in
       MainActor.assumeIsolated { self?.controller.history.prune() }
     }
+    DispatchQueue.global(qos: .utility).async { RecordingDatabase.recoverPendingAudio() }
     controller.restoreModels()
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

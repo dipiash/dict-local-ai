@@ -32,6 +32,7 @@ public struct FileTranscript: Codable, Equatable, Sendable {
   public var speakerNameSuggestions: [String: String] = [:]
   // Relative name of the audio file removed when this record is deleted.
   public var audioFile: String?
+  public var audioFileInProgress: String?
   public var segments: [TranscriptSegment] = []
   public let timestampBasis: String
   public let timestampPrecision: String
@@ -89,6 +90,7 @@ public struct FileTranscript: Codable, Equatable, Sendable {
     // The audio file name points into the app's private history folder, so it is not exported.
     var exported = self
     exported.audioFile = nil
+    exported.audioFileInProgress = nil
     return try encoder.encode(exported)
   }
 }

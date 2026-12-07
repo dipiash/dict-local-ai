@@ -6,6 +6,8 @@ import Foundation
 public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendable {
   private let lock = NSRecursiveLock()
   private let onEvent: @Sendable (String, String) -> Void
+  private let url: URL
+  private let activeAudio: @Sendable () -> Set<String>
   private let audioDirectory: URL?
   private let removeFile: @Sendable (URL) -> Bool
 
@@ -49,8 +51,11 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
     onEvent: @escaping @Sendable (String, String) -> Void = { _, _ in },
     removeFile: @escaping @Sendable (URL) -> Bool = {
       (try? FileManager.default.removeItem(at: $0)) != nil
-    }
+    },
+    activeAudio: @escaping @Sendable () -> Set<String> = { [] }
   ) throws {
+    self.url = url
+    self.activeAudio = activeAudio
     self.onEvent = onEvent
     self.audioDirectory = audioDirectory
     self.removeFile = removeFile
@@ -284,7 +289,10 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
         var meta = transcript
         meta.segments = []
         // Keep bulk-deleted audio detached even if a session still references its former filename.
-        if let name = meta.audioFile, !name.isEmpty, try existingAudioFilename(id) == nil,
+        let stored = try load(id)
+        meta.audioFile = stored?.audioFile ?? meta.audioFile
+        meta.audioFileInProgress = stored?.audioFileInProgress
+        if let name = meta.audioFile, !name.isEmpty, stored?.audioFile == nil,
           !hasStoredAudio(name)
         {
           meta.audioFile = nil
@@ -317,17 +325,6 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
       }
 
     }
-  }
-
-  private func existingAudioFilename(_ id: UUID) throws -> String? {
-    let read = try statement("SELECT meta FROM recordings WHERE id=?")
-    defer { sqlite3_finalize(read) }
-    text(id.uuidString, at: 1, in: read)
-    guard sqlite3_step(read) == SQLITE_ROW,
-      let meta = try? decoder.decode(FileTranscript.self, from: columnData(read, 0)),
-      let name = meta.audioFile, !name.isEmpty
-    else { return nil }
-    return name
   }
 
   // Without an audio folder nothing can be checked, so the name is trusted.
@@ -526,25 +523,130 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
     }
   }
 
+  public func setAudioReference(id: UUID, name: String) throws {
+
+    let linker = try RecordingStore(
+      url: url, audioDirectory: audioDirectory,
+      onEvent: { [onEvent] event, details in if event != "open_ok" { onEvent(event, details) } })
+    try linker.traced("setAudioReference", "scope=audio_link id=\(id.uuidString.prefix(8))") {
+      try linker.updateMeta(id) {
+        $0.audioFile = name
+        $0.audioFileInProgress = nil
+      }
+    }
+  }
+
+  public func clearAudioReference(id: UUID) throws {
+    let linker = try RecordingStore(
+      url: url, audioDirectory: audioDirectory,
+      onEvent: { [onEvent] event, details in if event != "open_ok" { onEvent(event, details) } })
+    try linker.traced("clearAudioReference", "scope=audio_link id=\(id.uuidString.prefix(8))") {
+      try linker.updateMeta(id) {
+        $0.audioFile = nil
+        $0.audioFileInProgress = nil
+      }
+    }
+  }
+
+  public func setAudioInProgress(id: UUID, name: String) throws {
+    let writer = try RecordingStore(
+      url: url, audioDirectory: audioDirectory,
+      onEvent: { [onEvent] event, details in if event != "open_ok" { onEvent(event, details) } })
+    try writer.traced("setAudioInProgress", "scope=audio_progress id=\(id.uuidString.prefix(8))") {
+      try writer.updateMeta(id) { if $0.audioFile == nil { $0.audioFileInProgress = name } }
+    }
+  }
+
+  public func recoverPendingAudio(isPlayable: (String) -> Bool) throws {
+    let pending = try pendingAudio()
+    for (id, name) in pending where !activeAudio().contains(name) {
+      let playable = Self.isAudioName(name) && isPlayable(name)
+      do {
+        try updateMeta(id) { meta in
+          guard meta.audioFileInProgress == name, !activeAudio().contains(name) else { return }
+          if playable, meta.audioFile == nil { meta.audioFile = name }
+          meta.audioFileInProgress = nil
+        }
+      } catch let error as RecordingStorageError where error.kind == .missingRecord {
+        continue
+      }
+    }
+  }
+
+  private func pendingAudio() throws -> [(UUID, String)] {
+    lock.lock()
+    defer { lock.unlock() }
+    let stmt = try statement("SELECT id,meta FROM recordings")
+    defer { sqlite3_finalize(stmt) }
+    var pending: [(UUID, String)] = []
+    var result = sqlite3_step(stmt)
+    while result == SQLITE_ROW {
+      if let id = UUID(uuidString: columnText(stmt, 0)),
+        let name = try decoder.decode(FileTranscript.self, from: columnData(stmt, 1))
+          .audioFileInProgress
+      {
+        pending.append((id, name))
+      }
+      result = sqlite3_step(stmt)
+    }
+    guard result == SQLITE_DONE else { throw fail("read pending audio") }
+    return pending
+  }
+
+  private static func isAudioName(_ name: String) -> Bool {
+    !name.isEmpty && !name.hasPrefix(".") && !name.contains("/")
+  }
+
+  private func updateMeta(_ id: UUID, _ change: (inout FileTranscript) -> Void) throws {
+    lock.lock()
+    defer { lock.unlock() }
+    try transactional {
+      let read = try statement("SELECT meta FROM recordings WHERE id=?")
+      text(id.uuidString, at: 1, in: read)
+      let step = sqlite3_step(read)
+      guard step == SQLITE_ROW else {
+        sqlite3_finalize(read)
+
+        guard step == SQLITE_DONE else { throw fail("read") }
+        throw RecordingStorageError(message: "Recording not found: \(id)", kind: .missingRecord)
+      }
+      let data = columnData(read, 0)
+      sqlite3_finalize(read)
+      var meta = try decoder.decode(FileTranscript.self, from: data)
+      change(&meta)
+      let update = try statement("UPDATE recordings SET meta=?,updated_at=? WHERE id=?")
+      defer { sqlite3_finalize(update) }
+      blob(try encoder.encode(meta), at: 1, in: update)
+      sqlite3_bind_double(update, 2, Date().timeIntervalSince1970)
+      text(id.uuidString, at: 3, in: update)
+      try changed(update)
+    }
+  }
+
   // Holds the lock only while rows change, so saving a dictation never waits for file deletes.
   private func planAudioCleanup(active: () -> Set<String>) throws -> (
     doomed: [(url: URL, bytes: Int64)], skipped: Int
   ) {
     lock.lock()
     defer { lock.unlock() }
-    let keep = active()
-    let linked = try recordsReferencingAudio()
-    try transactional {
+    let (keep, linked) = try transactional {
+      let keep = active()
+      let linked = try recordsReferencingAudio()
       let update = try statement("UPDATE recordings SET meta=? WHERE id=?")
       defer { sqlite3_finalize(update) }
-      for (id, meta) in linked where !keep.contains(meta.audioFile ?? "") {
+      for (id, meta) in linked {
         var cleared = meta
-        cleared.audioFile = nil
+        if let name = meta.audioFile, !keep.contains(name) { cleared.audioFile = nil }
+        if let pending = meta.audioFileInProgress, !keep.contains(pending) {
+          cleared.audioFileInProgress = nil
+        }
+        guard cleared != meta else { continue }
         sqlite3_reset(update)
         blob(try encoder.encode(cleared), at: 1, in: update)
         text(id, at: 2, in: update)
         try changed(update)
       }
+      return (keep, linked)
     }
     let linkedNames = Set(linked.compactMap { $0.1.audioFile })
     let now = Date()
@@ -567,7 +669,7 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
     var result: [(String, FileTranscript)] = []
     while sqlite3_step(stmt) == SQLITE_ROW {
       guard let meta = try? decoder.decode(FileTranscript.self, from: columnData(stmt, 1)),
-        let name = meta.audioFile, !name.isEmpty
+        meta.audioFile?.isEmpty == false || meta.audioFileInProgress?.isEmpty == false
       else { continue }
       result.append((columnText(stmt, 0), meta))
     }
@@ -594,7 +696,10 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
     }
   }
 
-  private struct StoredAudioReference: Decodable { let audioFile: String? }
+  private struct StoredAudioReference: Decodable {
+    let audioFile: String?
+    let audioFileInProgress: String?
+  }
 
   private func audioFiles(_ sql: String, bind: (OpaquePointer) -> Void) throws -> [String] {
     guard audioDirectory != nil else { return [] }
@@ -603,10 +708,8 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
     bind(stmt)
     var names: [String] = []
     while sqlite3_step(stmt) == SQLITE_ROW {
-      if let name = try? decoder.decode(StoredAudioReference.self, from: columnData(stmt, 0))
-        .audioFile
-      {
-        names.append(name)
+      if let meta = try? decoder.decode(StoredAudioReference.self, from: columnData(stmt, 0)) {
+        names.append(contentsOf: [meta.audioFile, meta.audioFileInProgress].compactMap { $0 })
       }
     }
     return names
@@ -617,7 +720,7 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
   private func removeAudio(_ names: [String], source: String = "record") -> Int {
     guard let audioDirectory else { return 0 }
     var removed = 0
-    for name in names where !name.isEmpty && !name.contains("/") && !name.hasPrefix(".") {
+    for name in names where Self.isAudioName(name) && !activeAudio().contains(name) {
       if (try? FileManager.default.removeItem(at: audioDirectory.appendingPathComponent(name)))
         != nil
       {

@@ -157,30 +157,23 @@ final class FileTranscriptionSession: ObservableObject {
     }
     var wasCancelled = false
     if case .cancelled = completion { wasCancelled = true }
-    let audio =
-      preferences.keepsAudio && transcript?.segments.isEmpty == false
-      ? lastFileURL.flatMap { url in
-        HistoryAudioFile.copy(
-          from: url, enabled: preferences.keepsAudio,
-          limitSeconds: wasCancelled ? transcript?.processedUntil : nil,
-          onUnreadable: { [weak self] name in
-            MainActor.assumeIsolated {
-              if self?.transcript?.audioFile == name { self?.transcript?.audioFile = nil }
-            }
-          })
-      } : nil
-    transcript?.audioFile = audio?.name
-    latestImportedAudio = audio
+    let recordID = UUID()
     do {
-      if try workflow.saveIfEligible(transcript, enabled: preferences.saveHistory) {
+      if try workflow.saveIfEligible(transcript, enabled: preferences.saveHistory, id: recordID) {
+        latestImportedAudio = lastFileURL.flatMap { url in
+          HistoryAudioFile.copy(
+            from: url, enabled: preferences.keepsAudio,
+            limitSeconds: wasCancelled ? transcript?.processedUntil : nil,
+            onStored: { [workflow = workflow] name in
+              try workflow.linkAudio(name, to: recordID)
+            },
+            onOpened: { [workflow = workflow] name in
+              try workflow.markAudioInProgress(name, for: recordID)
+            })
+        }
         historySaved()
-      } else {
-        audio?.discard()
-        transcript?.audioFile = nil
       }
     } catch {
-      audio?.discard()
-      transcript?.audioFile = nil
       historySaveFailed(error)
     }
   }

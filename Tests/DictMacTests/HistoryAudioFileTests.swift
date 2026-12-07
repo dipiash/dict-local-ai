@@ -24,20 +24,64 @@ final class HistoryAudioFileTests: IsolatedTestCase {
     audio.close()
 
     let file = try XCTUnwrap(
-      readSavedSamples(folder.appendingPathComponent(audio.name), frames: 56_000))
+      readSavedSamples(folder.appendingPathComponent(audio.name), frames: 64_000))
     XCTAssertEqual(file.fileFormat.sampleRate, 16_000)
     XCTAssertEqual(file.fileFormat.channelCount, 1)
     XCTAssertEqual(
       file.fileFormat.settings[AVFormatIDKey] as? UInt32, kAudioFormatAppleLossless)
     let buffer = try XCTUnwrap(
-      AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 56_000))
+      AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 64_000))
     try file.read(into: buffer)
-    let samples = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: 56_000)
+    let samples = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: 64_000)
     XCTAssertEqual(samples[16_000..<32_000].map(abs).max(), 0)
     XCTAssertEqual(samples[100], tone[100], accuracy: 0.001)
     XCTAssertEqual(samples[32_100], tone[100], accuracy: 0.001)
-    // Discard the overlapping half second and keep the remaining audio on the timeline.
-    XCTAssertEqual(samples[48_000], tone[8_000], accuracy: 0.001)
+    XCTAssertEqual(samples[48_000], tone[0], accuracy: 0.001)
+    XCTAssertEqual(samples[63_999], tone[15_999], accuracy: 0.001)
+  }
+
+  func testFragmentedFileReportsItsDurationAndSeeksLikeAnyAudioFile() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let audio = try HistoryAudioFile(kind: .meeting, directory: folder)
+    let tone = (0..<16_000).map { Float(sin(Double($0) * 0.1) * 0.5) }
+    for second in 0..<12 { audio.write(tone, at: Double(second)) }
+    XCTAssertTrue(audio.finalizeSynchronously())
+
+    let player = try AVAudioPlayer(contentsOf: folder.appendingPathComponent(audio.name))
+    XCTAssertTrue(player.prepareToPlay())
+    XCTAssertEqual(player.duration, 12, accuracy: 0.1)
+    player.currentTime = 7.5
+    XCTAssertEqual(player.currentTime, 7.5, accuracy: 0.1)
+    player.currentTime = 0
+    XCTAssertEqual(player.currentTime, 0, accuracy: 0.1)
+  }
+
+  func testPlainM4aFromEarlierVersionsStillOpens() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appendingPathComponent("old.m4a")
+    let format = try XCTUnwrap(
+      AVAudioFormat(
+        commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false))
+    do {
+      let old = try AVAudioFile(
+        forWriting: url,
+        settings: [
+          AVFormatIDKey: kAudioFormatAppleLossless, AVSampleRateKey: 16_000.0,
+          AVNumberOfChannelsKey: 1, AVEncoderBitDepthHintKey: 16,
+        ], commonFormat: .pcmFormatFloat32, interleaved: false)
+      let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32_000))
+      buffer.frameLength = 32_000
+      try old.write(from: buffer)
+    }
+
+    XCTAssertEqual(try AVAudioFile(forReading: url).length, 32_000)
+    let player = try AVAudioPlayer(contentsOf: url)
+    XCTAssertEqual(player.duration, 2, accuracy: 0.1)
+    player.currentTime = 1
+    XCTAssertEqual(player.currentTime, 1, accuracy: 0.1)
   }
 
   func testDiscardDeletesTheFile() throws {
@@ -69,29 +113,15 @@ final class HistoryAudioFileTests: IsolatedTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
   }
 
-  func testSilencePlanFillsUpToTheLimitAndBypassesTheRest() {
-    XCTAssertTrue(HistoryAudioFile.planGapPadding(gap: 0, limit: 100) == (0, 0))
-    XCTAssertTrue(HistoryAudioFile.planGapPadding(gap: -5, limit: 100) == (0, 0))
-    XCTAssertTrue(HistoryAudioFile.planGapPadding(gap: 60, limit: 100) == (60, 0))
-    XCTAssertTrue(HistoryAudioFile.planGapPadding(gap: 1_000, limit: 100) == (100, 900))
-  }
-
-  func testCopyOfAAbsentSourceRecordsItAndLeavesNoFile() throws {
+  func testCopyOfAAbsentSourceNeverLinksAndLeavesNoFile() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let missing = folder.appendingPathComponent("missing.wav")
-    let reported = expectation(description: "unreadable source reported")
-    nonisolated(unsafe) var reportedName: String?
+    nonisolated(unsafe) var linked: String?
     let audio = try XCTUnwrap(
-      HistoryAudioFile.copy(
-        from: missing, directory: folder,
-        onUnreadable: { name in
-          reportedName = name
-          reported.fulfill()
-        }))
-    wait(for: [reported], timeout: 5)
-    XCTAssertEqual(reportedName, audio.name)
-    _ = audio.finalizeSynchronously()
+      HistoryAudioFile.copy(from: missing, directory: folder, onStored: { linked = $0 }))
+    XCTAssertFalse(audio.finalizeSynchronously())
+    XCTAssertNil(linked)
     let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
     XCTAssertTrue(names.isEmpty)
   }

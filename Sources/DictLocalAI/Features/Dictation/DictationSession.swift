@@ -333,14 +333,10 @@ final class DictationSession: ObservableObject {
       switch result {
       case .success:
         let duration = Double(self.sentSamples) / 16_000
-        var completion = DictationCompletion(transcript: self.transcript, duration: duration)
-        var savedAudio: HistoryAudioFile?
-        if completion != nil {
-          savedAudio = HistoryAudioFile.save(
-            self.audio.copy(from: 0), enabled: self.preferences.keepsAudio)
-          completion?.audioFile = savedAudio?.name
-          self.latestRecordedAudio = savedAudio
-        }
+        let completion = DictationCompletion(transcript: self.transcript, duration: duration)
+        let samples =
+          completion != nil && self.preferences.keepsAudio ? self.audio.copy(from: 0) : []
+        let recordID = UUID()
         self.workflow.release(self.lease)
         self.pipeline = nil
         self.audio.erase()
@@ -355,7 +351,7 @@ final class DictationSession: ObservableObject {
         }
         self.transcript = completion.transcript
         let (outcome, history) = self.workflow.finish(
-          completion, saveHistory: self.preferences.saveHistory,
+          completion, saveHistory: self.preferences.saveHistory, id: recordID,
           insert: { text in
             PasteGate.allows(
               insertionAllowed: self.allowInsertion,
@@ -375,13 +371,19 @@ final class DictationSession: ObservableObject {
             return copied
           })
         switch history {
-        case .success: self.historySaved()
+        case .success:
+          self.latestRecordedAudio = HistoryAudioFile.save(
+            samples,
+            onStored: { [workflow = self.workflow] name in
+              try workflow.linkAudio(name, to: recordID)
+            },
+            onOpened: { [workflow = self.workflow] name in
+              try workflow.markAudioInProgress(name, for: recordID)
+            })
+          self.historySaved()
         case .failure(let error):
-          // Discard the audio because no saved record will manage its lifetime.
-          savedAudio?.discard()
-          self.transcript?.audioFile = nil
           self.historySaveFailed(error)
-        case nil: savedAudio?.discard()
+        case nil: break
         }
         DiagnosticLog.shared.event(
           "dictation", "completed",

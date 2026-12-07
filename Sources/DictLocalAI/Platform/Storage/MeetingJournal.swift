@@ -96,6 +96,18 @@ final class MeetingJournal: MeetingJournalPort, Sendable {
     }
   }
 
+  func linkAudio(_ name: String, to id: UUID) throws {
+    try Self.writer.sync {
+      try Self.database(in: folder).setAudioReference(id: id, name: name)
+    }
+  }
+
+  func markAudioInProgress(_ name: String, for id: UUID) throws {
+    try Self.writer.sync {
+      try Self.database(in: folder).setAudioInProgress(id: id, name: name)
+    }
+  }
+
   func flush() {
     Self.writer.sync {}
     DiagnosticLog.shared.event("history-meeting", "queue_flushed")

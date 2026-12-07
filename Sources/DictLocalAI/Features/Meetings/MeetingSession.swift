@@ -125,8 +125,24 @@ final class MeetingSession: ObservableObject {
         self.pipeline = pipeline
         let capture = makeCapture()
         self.capture = capture
-        // Capture the retention preference once so changes apply to the next recording.
-        let audio = HistoryAudioFile.make(kind: .meeting, enabled: preferences.keepsAudio)
+        let startedAt = Date()
+        let document = workflow.makeTranscript(
+          title: L10n.text(
+            "meeting.recording-title", startedAt.formatted(date: .numeric, time: .shortened)),
+          startedAt: startedAt)
+        transcript = document
+        selectedMeeting = workflow.beginAutosave(
+          document, enabled: preferences.saveHistory, onError: journalErrorHandler())
+        let audio = selectedMeeting.flatMap { recordID in
+          HistoryAudioFile.make(
+            kind: .meeting, enabled: preferences.keepsAudio,
+            onStored: { [workflow = workflow] name in
+              try workflow.linkAudio(name, to: recordID)
+            },
+            onOpened: { [workflow = workflow] name in
+              try workflow.markAudioInProgress(name, for: recordID)
+            })
+        }
         self.audio = audio
         capture.onSamples = { [weak self] samples, time in
           _ = pipeline.append(samples: samples, at: time)
@@ -142,15 +158,6 @@ final class MeetingSession: ObservableObject {
           guard let self, self.generation == id else { return }
           self.stop(reason: reason)
         }
-        let startedAt = Date()
-        var document = workflow.makeTranscript(
-          title: L10n.text(
-            "meeting.recording-title", startedAt.formatted(date: .numeric, time: .shortened)),
-          startedAt: startedAt)
-        document.audioFile = audio?.name
-        transcript = document
-        selectedMeeting = workflow.beginAutosave(
-          document, enabled: preferences.saveHistory, onError: journalErrorHandler())
         try await capture.start()
         try Task.checkCancellation()
         guard generation == id, state == .preparing else {

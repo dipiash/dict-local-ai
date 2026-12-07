@@ -13,6 +13,14 @@ public struct DictationWorkflow {
     self.writer = writer
   }
 
+  public nonisolated func linkAudio(_ name: String, to id: UUID) throws {
+    try writer().setAudioReference(id: id, name: name)
+  }
+
+  public nonisolated func markAudioInProgress(_ name: String, for id: UUID) throws {
+    try writer().setAudioInProgress(id: id, name: name)
+  }
+
   public func start(enabled: Bool, phase: DictationPhase) -> ModeCoordinator.Lease? {
     guard enabled, phase.canStart else { return nil }
     return modes.acquire(.dictation)
@@ -44,6 +52,7 @@ public struct DictationWorkflow {
   public func finish(
     _ completion: DictationCompletion,
     saveHistory: Bool,
+    id: UUID = UUID(),
     insert: (String) -> TextInsertionOutcome = { _ in .unavailable },
     insertInEditor: (String) -> Bool = { _ in false },
     copy: (String) -> Bool
@@ -53,7 +62,7 @@ public struct DictationWorkflow {
       ? Result {
         let transcript = completion.transcript
         _ = try writer().create(
-          transcript, category: .dictation, id: UUID(), date: transcript.startedAt ?? Date())
+          transcript, category: .dictation, id: id, date: transcript.startedAt ?? Date())
       } : nil
     let text = completion.text
     switch insert(text) {

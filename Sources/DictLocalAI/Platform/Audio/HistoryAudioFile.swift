@@ -1,9 +1,9 @@
 import AVFoundation
+import DictApplication
 import DictCore
 import Foundation
 import Synchronization
 
-// Store one mono 16 kHz Apple Lossless file per record and remove it with that record.
 final class HistoryAudioFile: @unchecked Sendable {
   private static let rate = Double(AudioWindow.sampleRate)
   private static let chunk = AudioWindow.sampleRate * 60
@@ -14,80 +14,192 @@ final class HistoryAudioFile: @unchecked Sendable {
 
   enum Kind: String { case dictation, meeting, file }
 
-  // Keep open audio files out of bulk deletion.
-  private static let openAudioFilenames = Mutex<Set<String>>([])
-  static var active: Set<String> { openAudioFilenames.withLock { $0 } }
+  private struct Live {
+    var files: [String: HistoryAudioFile] = [:]
+    var admissionClosed = false
+  }
+  private static let liveFiles = Mutex(Live())
+  static var active: Set<String> { liveFiles.withLock { Set($0.files.keys) } }
+  struct AdmissionClosedError: Error {}
+
+  static func reopenAdmission() { liveFiles.withLock { $0.admissionClosed = false } }
 
   let name: String
   let kind: Kind
   private let url: URL
-  // One queue per file, so stopping a meeting never waits for another file's copy.
   private let queue = DispatchQueue(label: "dict.recording.audio", qos: .utility)
-  // Only touched on `queue`.
-  private var file: AVAudioFile?
+  private var output: (any HistoryAudioOutput)?
+  private var finishError: Error?
+  private var unfinalized: (@Sendable () -> Void)?
+  private var writerFailed = false
   private var storedFrames: Int64 = 0
-  // Frames of a huge clock jump that were not filled with silence.
-  private var skipped: Int64 = 0
+  private var discarded = false
+  enum StopReason: String, Sendable {
+    case lowSpace = "low_space"
+    case writeFailed = "write_failed"
+    case backlog
+  }
+  struct Health: Sendable {
+    var writtenFrames: Int64 = 0
+    var stop: StopReason?
+    var truncated: Bool { stop != nil }
+  }
+  private let healthState = Mutex(Health())
+  var health: Health { healthState.withLock { $0 } }
+  private let queuedFrames = Mutex(0)
+  private let maxQueuedFrames: Int?
+  private var linked = false
+  private var timeline = MeetingTimeline()
+  private let finalizationReserve: Int64
+  private let freeBytes: @Sendable (URL) -> Int64?
+  static let defaultFinalizationReserve: Int64 = 1_048_576
+  private static let portionFrames = AudioWindow.sampleRate * 5
+  private static func bytes(frames: Int) -> Int64 { Int64(frames) * 2 }
+
+  struct LowSpaceError: Error {}
+
+  static let defaultOutput: @Sendable (URL, Kind) throws -> any HistoryAudioOutput = {
+    try AssetWriterAudioOutput(
+      url: $0, realTime: $1 != .file,
+      fragmentSeconds: $1 == .dictation
+        ? AssetWriterAudioOutput.dictationFragmentSeconds : AssetWriterAudioOutput.fragmentSeconds)
+  }
+
+  private var onStored: (@Sendable (String) throws -> Void)?
+  private let onOpened: (@Sendable (String) throws -> Void)?
+  private let afterRelease: (@Sendable (URL) -> Void)?
+  private let makeOutput: @Sendable (URL, Kind) throws -> any HistoryAudioOutput
+  private let onUnlinked: (@Sendable (String) throws -> Void)?
   private let stopLock = NSLock()
   private var importCancellationRequested = false
 
-  init(kind: Kind, directory: URL = HistoryAudioFile.directory(in: Paths.data)) throws {
+  init(
+    kind: Kind, directory: URL = HistoryAudioFile.directory(in: Paths.data),
+    finalizationReserve: Int64 = HistoryAudioFile.defaultFinalizationReserve,
+    onStored: (@Sendable (String) throws -> Void)? = nil,
+    onOpened: (@Sendable (String) throws -> Void)? = nil,
+    afterRelease: (@Sendable (URL) -> Void)? = nil,
+    onUnlinked: (@Sendable (String) throws -> Void)? = nil,
+    maxQueuedFrames: Int? = nil, fileMode: Int? = nil,
+    freeBytes: @escaping @Sendable (URL) -> Int64? = HistoryAudioFile.measuredFreeBytes,
+    makeOutput: @escaping @Sendable (URL, Kind) throws -> any HistoryAudioOutput =
+      HistoryAudioFile.defaultOutput
+  ) throws {
     self.kind = kind
+    self.onUnlinked = onUnlinked
+    self.maxQueuedFrames = maxQueuedFrames
+    self.freeBytes = freeBytes
+    self.onStored = onStored
+    self.onOpened = onOpened
+    self.afterRelease = afterRelease
+    self.makeOutput = makeOutput
+    self.finalizationReserve = finalizationReserve
     try FileManager.default.createDirectory(
       at: directory, withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
+    if let free = freeBytes(directory),
+      free < finalizationReserve + Self.bytes(frames: Self.portionFrames)
+    {
+      throw LowSpaceError()
+    }
     let fileName = UUID().uuidString.lowercased() + ".m4a"
     name = fileName
-    Self.openAudioFilenames.withLock { _ = $0.insert(fileName) }
     url = directory.appendingPathComponent(fileName)
-    let settings: [String: Any] = [
-      AVFormatIDKey: kAudioFormatAppleLossless,
-      AVSampleRateKey: Self.rate,
-      AVNumberOfChannelsKey: 1,
-      AVEncoderBitDepthHintKey: 16,
-    ]
+    let admitted = Self.liveFiles.withLock { live -> Bool in
+      guard !live.admissionClosed else { return false }
+      live.files[fileName] = self
+      return true
+    }
+    guard admitted else { throw AdmissionClosedError() }
     do {
-      file = try AVAudioFile(
-        forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+      let created = try makeOutput(url, kind)
+      output = created
+      if let fileMode {
+        do {
+          try FileManager.default.setAttributes(
+            [.posixPermissions: fileMode], ofItemAtPath: url.path)
+        } catch {
+          created.cancel()
+          output = nil
+          throw error
+        }
+      }
     } catch {
-      Self.openAudioFilenames.withLock { _ = $0.remove(fileName) }
+      Self.liveFiles.withLock { _ = $0.files.removeValue(forKey: fileName) }
+      try? FileManager.default.removeItem(at: url)
       throw error
     }
-  }
-
-  /// Splits a gap into silence to write and frames to skip, so a clock jump is paid for once.
-  static func planGapPadding(gap: Int64, limit: Int64) -> (pad: Int64, skip: Int64) {
-    guard gap > 0 else { return (0, 0) }
-    return (min(gap, limit), max(0, gap - limit))
-  }
-
-  /// Writes samples placed at `seconds`; gaps become silence so file time matches transcript time.
-  func write(_ samples: [Float], at seconds: Double) {
-    queue.async { [self] in
-      guard file != nil, seconds.isFinite else { return }
-      let target = Int64((max(0, seconds) * Self.rate).rounded()) - skipped
-      var input = samples[...]
-      if target < storedFrames {
-        input = input.dropFirst(Int(min(storedFrames - target, Int64(input.count))))
+    if let onOpened {
+      queue.async { [self] in
+        for attempt in 1...3 {
+          do { return try onOpened(fileName) } catch {
+            DiagnosticLog.shared.event(
+              "history-audio", "pending_name_failed",
+              "\(logID) attempt=\(attempt) \(DiagnosticFields.error(error))")
+            if attempt < 3 { Thread.sleep(forTimeInterval: 0.3) }
+          }
+        }
       }
-      let plan = Self.planGapPadding(
-        gap: target - storedFrames, limit: Int64(FileTranscript.maximumSeconds) * Int64(Self.rate))
-      skipped += plan.skip
-      var gap = plan.pad
-      while gap > 0 {
-        let count = Int(min(gap, Int64(Self.chunk)))
-        append(ArraySlice(repeating: 0, count: count))
-        gap -= Int64(count)
-      }
-      append(input)
     }
   }
+
+  var acceptedFrames: Int64 { queue.sync { storedFrames } }
+
+  @discardableResult
+  func write(_ samples: [Float], at seconds: Double) -> Bool {
+    if let maxQueuedFrames {
+      let accepted = queuedFrames.withLock { queued in
+        guard healthState.withLock({ $0.stop != .backlog }),
+          queued + samples.count <= maxQueuedFrames
+        else { return false }
+        queued += samples.count
+        return true
+      }
+      guard accepted else {
+        let first = healthState.withLock { health in
+          defer { health.stop = health.stop ?? .backlog }
+          return health.stop != .backlog
+        }
+        if first {
+          DiagnosticLog.shared.event(
+            "history-audio", "stopped_backlog", "\(logID) limit_frames=\(maxQueuedFrames)")
+        }
+        return false
+      }
+    }
+    queue.async { [self] in
+      defer { if maxQueuedFrames != nil { queuedFrames.withLock { $0 -= samples.count } } }
+      guard output != nil else { return }
+      let place = timeline.place(count: samples.count, at: seconds)
+      if place.rewound > 0 {
+        DiagnosticLog.shared.event("history-audio", "clock_rewound", "samples=\(place.rewound)")
+      }
+      var gap = place.pad
+      while gap > 0, output != nil {
+        let count = min(gap, Self.chunk)
+        append(ArraySlice(repeating: 0, count: count))
+        gap -= count
+      }
+      append(samples.dropFirst(place.drop).prefix(place.keep))
+    }
+    return true
+  }
+
+  var queuedFrameCount: Int { queuedFrames.withLock { $0 } }
+
+  func waitForWrites() { queue.sync {} }
 
   func close() {
     queue.async { [self] in _ = finalizeOutput() }
   }
 
-  /// Finalize the file synchronously and report whether it was retained.
+  func close(linking onStored: @escaping @Sendable (String) throws -> Void) {
+    queue.async { [self] in
+      self.onStored = onStored
+      _ = finalizeOutput()
+    }
+  }
+
   func finalizeSynchronously() -> Bool {
     queue.sync { finalizeOutput() }
   }
@@ -95,15 +207,84 @@ final class HistoryAudioFile: @unchecked Sendable {
   private var logID: String { "kind=\(kind.rawValue) audio=\(DiagnosticFields.audioID(name))" }
 
   private func finalizeOutput() -> Bool {
-    file = nil
-    Self.openAudioFilenames.withLock { _ = $0.remove(name) }
-    if storedFrames == 0 { try? FileManager.default.removeItem(at: url) }
+    closeOutput()
+    if let untilDone = unfinalized {
+      DiagnosticLog.shared.event("history-audio", "finish_timeout", logID)
+      let name = name
+      DispatchQueue.global(qos: .utility).async {
+        untilDone()
+        Self.liveFiles.withLock { _ = $0.files.removeValue(forKey: name) }
+      }
+      return false
+    }
+    if finishError != nil {
+      Self.liveFiles.withLock { _ = $0.files.removeValue(forKey: name) }
+      return false
+    }
+    afterRelease?(url)
+    let kept = !discarded && storedFrames > 0 && Self.isDecodable(url)
+    if !kept && !discarded {
+      if !writerFailed { try? FileManager.default.removeItem(at: url) }
+      if storedFrames > 0 {
+        DiagnosticLog.shared.event("history-audio", "close_failed", "\(logID) reason=unreadable")
+      }
+    }
     DiagnosticLog.shared.event(
       "history-audio", "closed", "\(logID) seconds=\(Int(Double(storedFrames) / Self.rate))")
-    return storedFrames > 0
+    if kept, !linked { link() }
+    Self.liveFiles.withLock { _ = $0.files.removeValue(forKey: name) }
+    return kept
   }
 
-  /// Quit path: stops a running copy at the next minute and waits until the file is closed.
+  static func isDecodable(_ url: URL) -> Bool {
+    guard let file = try? AVAudioFile(forReading: url), file.length > 0 else { return false }
+    let step = AVAudioFrameCount(rate)
+    guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: step)
+    else { return false }
+    var total: Int64 = 0
+    while total < file.length {
+      let want = AVAudioFrameCount(min(Int64(step), file.length - total))
+      do { try file.read(into: buffer, frameCount: want) } catch { return false }
+      if buffer.frameLength != want { return false }
+      total += Int64(want)
+    }
+    return true
+  }
+
+  private func closeOutput() {
+    guard let output else { return }
+    self.output = nil
+    if storedFrames == 0 {
+      output.cancel()
+      return
+    }
+    switch output.finish() {
+    case .completed: break
+    case .timedOut(let untilDone): unfinalized = untilDone
+    case .failed(let error):
+      finishError = error
+      DiagnosticLog.shared.event(
+        "history-audio", "finish_failed", "\(logID) \(DiagnosticFields.error(error))")
+    }
+  }
+
+  private func link() {
+    linked = true
+    guard let onStored else { return }
+    do {
+      try onStored(name)
+      DispatchQueue.main.async {
+        NotificationCenter.default.post(name: .recordingStoreDidChange, object: nil)
+      }
+    } catch {
+      DiagnosticLog.shared.event(
+        "history-audio", "link_failed", "\(logID) \(DiagnosticFields.error(error))")
+      if (error as? RecordingStorageError)?.kind == .missingRecord {
+        try? FileManager.default.removeItem(at: url)
+      }
+    }
+  }
+
   func finalizeBeforeExit() {
     let began = ProcessInfo.processInfo.systemUptime
     stopLock.withLock { importCancellationRequested = true }
@@ -113,68 +294,115 @@ final class HistoryAudioFile: @unchecked Sendable {
       "history-audio", "quit_wait", "kind=\(kind.rawValue) ms=\(millis)")
   }
 
+  static func finalizeAllBeforeExit(closeAdmission: Bool = false) {
+    let files = liveFiles.withLock { live -> [HistoryAudioFile] in
+      if closeAdmission { live.admissionClosed = true }
+      return Array(live.files.values)
+    }
+    for file in files { file.stopLock.withLock { file.importCancellationRequested = true } }
+    for file in files { file.finalizeBeforeExit() }
+  }
+
   private var shouldStopImport: Bool { stopLock.withLock { importCancellationRequested } }
 
-  func discard() {
+  func discard(unlinking: Bool = false) {
     queue.async { [self] in
-      file = nil
-      Self.openAudioFilenames.withLock { _ = $0.remove(name) }
+      if unlinking, let onUnlinked {
+        do { try onUnlinked(name) } catch {
+          DiagnosticLog.shared.event(
+            "history-audio", "unlink_failed", "\(logID) \(DiagnosticFields.error(error))")
+        }
+      }
+      discarded = true
+      output?.cancel()
+      output = nil
+      Self.liveFiles.withLock { _ = $0.files.removeValue(forKey: name) }
       try? FileManager.default.removeItem(at: url)
       DiagnosticLog.shared.event("history-audio", "discarded", logID)
     }
   }
 
+  static func measuredFreeBytes(in directory: URL) -> Int64? {
+    (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+      .volumeAvailableCapacity).map(Int64.init)
+  }
+
+  private var budgetFrames = 0
+
   private func append(_ samples: ArraySlice<Float>) {
-    guard let file, !samples.isEmpty,
-      let buffer = AVAudioPCMBuffer(
-        pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(samples.count)),
-      let channel = buffer.floatChannelData?[0]
-    else { return }
-    samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: samples.count) }
-    buffer.frameLength = AVAudioFrameCount(samples.count)
+    var rest = samples
+    while output != nil, !rest.isEmpty {
+      if budgetFrames == 0 {
+        if let free = freeBytes(url.deletingLastPathComponent()),
+          free < finalizationReserve + Self.bytes(frames: Self.portionFrames)
+        {
+          closeOutput()
+          healthState.withLock { $0.stop = $0.stop ?? .lowSpace }
+          DiagnosticLog.shared.event(
+            "history-audio", "stopped_low_space", "\(logID) free_mb=\(free / 1_048_576)")
+          return
+        }
+        budgetFrames = Self.portionFrames
+      }
+      let portion = rest.prefix(budgetFrames)
+      rest = rest.dropFirst(portion.count)
+      budgetFrames -= portion.count
+      write(portion: portion)
+    }
+  }
+
+  private func write(portion samples: ArraySlice<Float>) {
+    guard let output else { return }
     do {
-      try file.write(from: buffer)
+      try output.append(samples, atFrame: storedFrames)
       storedFrames += Int64(samples.count)
+      healthState.withLock { $0.writtenFrames = storedFrames }
     } catch {
-      self.file = nil
+      if case .timedOut(let untilDone) = output.finish() { unfinalized = untilDone }
+      writerFailed = true
+      healthState.withLock { $0.stop = $0.stop ?? .writeFailed }
+      self.output = nil
       DiagnosticLog.shared.event(
         "history-audio", "write_failed", "\(logID) \(DiagnosticFields.error(error))")
     }
   }
 
-  /// Saves already captured samples, for example a finished dictation.
   static func save(
     _ samples: [Float], enabled: Bool = true,
-    directory: URL = HistoryAudioFile.directory(in: Paths.data)
+    directory: URL = HistoryAudioFile.directory(in: Paths.data),
+    onStored: (@Sendable (String) throws -> Void)? = nil,
+    onOpened: (@Sendable (String) throws -> Void)? = nil
   ) -> HistoryAudioFile? {
     guard !samples.isEmpty,
-      let audio = make(kind: .dictation, enabled: enabled, directory: directory)
+      let audio = make(
+        kind: .dictation, enabled: enabled, directory: directory, onStored: onStored,
+        onOpened: onOpened)
     else { return nil }
     audio.write(samples, at: 0)
     audio.close()
     return audio
   }
 
-  /// Convert the import to 16 kHz audio in one-minute chunks.
-  /// `onUnreadable` gets the file name on the main queue when the source cannot be opened.
-  /// `limitSeconds` keeps only the processed part of a canceled transcription.
   static func copy(
     from source: URL, enabled: Bool = true, limitSeconds: Double? = nil,
     directory: URL = HistoryAudioFile.directory(in: Paths.data),
-    onUnreadable: @escaping @Sendable (String) -> Void = { _ in }
+    onStored: (@Sendable (String) throws -> Void)? = nil,
+    onOpened: (@Sendable (String) throws -> Void)? = nil
   ) -> HistoryAudioFile? {
-    guard let audio = make(kind: .file, enabled: enabled, directory: directory) else { return nil }
-    // Open the source on the file queue to avoid blocking the main thread.
+    guard
+      let audio = make(
+        kind: .file, enabled: enabled, directory: directory, onStored: onStored,
+        onOpened: onOpened)
+    else { return nil }
     audio.queue.async {
       let scoped = source.startAccessingSecurityScopedResource()
       defer { if scoped { source.stopAccessingSecurityScopedResource() } }
       let reader: AudioFileReader
       do { reader = try AudioFileReader(url: source) } catch {
-        audio.file = nil
+        audio.output?.cancel()
+        audio.output = nil
         try? FileManager.default.removeItem(at: audio.url)
         DiagnosticLog.shared.event("history-audio", "copy_failed", "reason=unreadable_source")
-        let name = audio.name
-        DispatchQueue.main.async { onUnreadable(name) }
         return
       }
       do {
@@ -194,7 +422,12 @@ final class HistoryAudioFile: @unchecked Sendable {
           let end = min(total, start + chunk)
           audio.append(try reader.read(start..<end, session: session)[...])
           start = end
-          // At least one minute is kept, so the history record never points to a missing file.
+          if audio.output == nil {
+            DiagnosticLog.shared.event(
+              "history-audio", "copy_stopped",
+              "reason=low_space \(audio.logID) seconds=\(start / AudioWindow.sampleRate)")
+            break
+          }
           if start < total, audio.shouldStopImport {
             let seconds = start / AudioWindow.sampleRate
             DiagnosticLog.shared.event(
@@ -210,14 +443,20 @@ final class HistoryAudioFile: @unchecked Sendable {
     return audio
   }
 
-  /// `enabled` is the "Save audio" setting: when off, no file is created at all.
   static func make(
-    kind: Kind, enabled: Bool = true, directory: URL = HistoryAudioFile.directory(in: Paths.data)
+    kind: Kind, enabled: Bool = true, directory: URL = HistoryAudioFile.directory(in: Paths.data),
+    onStored: (@Sendable (String) throws -> Void)? = nil,
+    onOpened: (@Sendable (String) throws -> Void)? = nil
   ) -> HistoryAudioFile? {
     guard enabled else { return nil }
-    do { return try HistoryAudioFile(kind: kind, directory: directory) } catch {
+    do {
+      return try HistoryAudioFile(
+        kind: kind, directory: directory, onStored: onStored, onOpened: onOpened)
+    } catch {
       DiagnosticLog.shared.event(
-        "history-audio", "open_failed", "kind=\(kind.rawValue) error_type=\(type(of: error))")
+        "history-audio", "open_failed",
+        "kind=\(kind.rawValue) error_type=\(type(of: error))\(error is LowSpaceError ? " reason=low_space" : "")"
+      )
       return nil
     }
   }
