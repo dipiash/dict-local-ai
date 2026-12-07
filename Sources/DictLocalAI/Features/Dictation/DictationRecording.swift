@@ -129,7 +129,7 @@ final class DictationRecording: Sendable {
     }
   }
 
-  func reader() async -> SequentialAudioReader? {
+  func reader() async -> sending SequentialAudioReader? {
     guard await close().value else { return nil }
     return try? SequentialAudioReader(url: url)
   }
@@ -144,11 +144,11 @@ final class DictationRecording: Sendable {
     guard let reader = await reader() else {
       throw AppFailure("audio.could-not-decode-the-audio")
     }
-    nonisolated(unsafe) let source = reader
+    let source = Mutex(reader)
     var fed = 0
     while !session.cancelled {
       let samples = try await Task.detached(priority: .userInitiated) {
-        try source.read(piece, session: session)
+        try source.withLock { try $0.read(piece, session: session) }
       }.value
       if samples.isEmpty { break }
       await sink(samples, fed)
