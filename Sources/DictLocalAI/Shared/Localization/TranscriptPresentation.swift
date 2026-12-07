@@ -38,6 +38,8 @@ extension FileTranscript {
     if let name = speakerNames[id]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
       return name
     }
+    if id == OwnVoice.speakerID { return text("transcript.me", []) }
+    if id == OwnVoice.provisionalID { return text("transcript.microphone-provisional", []) }
     if id.hasPrefix("mic-") {
       return text("transcript.microphone-speaker", [String(id.dropFirst(4))])
     }

@@ -531,3 +531,5 @@
 "settings.meetings" = "Meetings";
 "settings.record-my-voice-in-meetings" = "Record my voice in meetings";
 "settings.record-my-voice-in-meetings-hint" = "Capture your microphone alongside system audio and label your speech “Me”. Repeated words from other participants are omitted. Microphone permission is required. When Bluetooth headphones are connected, capture uses the built-in microphone to keep the headphones in music mode.";
+"transcript.microphone-provisional" = "Mic";
+"transcript.me" = "Me";
