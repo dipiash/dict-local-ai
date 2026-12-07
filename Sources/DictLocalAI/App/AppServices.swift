@@ -113,6 +113,12 @@ final class AppServices: ObservableObject {
   @Published private(set) var accessibilityRequested = false
   @Published private(set) var inputMonitoringRequested = false
   @Published private(set) var inputMonitoringGranted = SystemPermissions.inputMonitoring
+  lazy var hooks: HookService = {
+    let service = HookService.make(isEnabled: { [preferences] in preferences.hooksEnabled })
+    hookSubscriptions.insert(service.follow(preferences.$hooksEnabled.dropFirst()))
+    return service
+  }()
+  private var hookSubscriptions = Set<AnyCancellable>()
   lazy var dictation: DictationSession = {
     let session = DictationSession(
       preferences: preferences, hotkeys: hotkeys, recognizer: recognizer,
@@ -124,6 +130,7 @@ final class AppServices: ObservableObject {
       historySaveFailed: { [history] in history.reportSaveFailure($0, category: .dictation) },
       matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0, dictation: true) })
     session.ready = { [weak self] in self?.ready == true }
+    session.hooks = hooks
     history.activeDictationID = { [weak session] in session?.recordID }
     session.onBlockedByFile = { [weak self] in self?.files.dictationWanted() }
     session.onRecordingStarted = { [weak self] in self?.files.dictationRecordingStarted() }
@@ -142,14 +149,19 @@ final class AppServices: ObservableObject {
       speakerModelsReady: { [weak self] in self?.speakerModelsReady == true },
       matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0) },
       loadRecord: { try RecordingDatabase.require().load($0) })
+    session.hooks = hooks
     return session
   }()
-  lazy var meeting = MeetingSession(
-    recognizer: recognizer, preferences: preferences,
-    workflow: MeetingWorkflow(modes: modes, journal: MeetingJournal()),
-    makeCapture: MeetingAudioCapture.init,
-    ready: { [weak self] in self?.ready == true && self?.speakerModelsReady == true },
-    matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0) })
+  lazy var meeting: MeetingSession = {
+    let session = MeetingSession(
+      recognizer: recognizer, preferences: preferences,
+      workflow: MeetingWorkflow(modes: modes, journal: MeetingJournal()),
+      makeCapture: { MeetingAudioCapture() },
+      ready: { [weak self] in self?.ready == true && self?.speakerModelsReady == true },
+      matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0) })
+    session.hooks = hooks
+    return session
+  }()
 
   private var lastHotkeyInstallAttempt: TimeInterval = -.infinity
   private var didLogInitialPermissions = false
@@ -350,9 +362,9 @@ final class AppServices: ObservableObject {
 
   func prepareShutdown(savesFiles: Bool = true) {
     history.audio.stop()
-    meeting.shutdown()
+    meeting.prepareShutdown()
     files.prepareShutdown(saveCurrent: savesFiles)
-    dictation.shutdown()
+    dictation.prepareShutdown()
   }
 
   nonisolated static func finishShutdown(closingAudioAdmission: Bool = false) {

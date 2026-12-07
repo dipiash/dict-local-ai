@@ -37,6 +37,7 @@ final class MeetingSession: ObservableObject {
   private var observers: [NSObjectProtocol] = []
   private var subscriptions = Set<AnyCancellable>()
   private let matchSaved: @Sendable (UUID) -> Void
+  var hooks: HookService?
 
   init(
     recognizer: any MeetingRecognizing, preferences: Preferences, workflow: MeetingWorkflow,
@@ -291,7 +292,6 @@ final class MeetingSession: ObservableObject {
     tracks = nil
     preparation = nil
     systemAudioSilenceMinutes = nil
-    workflow.finalize(&transcript, elapsed: elapsed, reason: reason)
     var audioOutcome = audio == nil ? "off" : "kept"
     if let audio, let id = selectedMeeting {
       let workflow = workflow
@@ -319,7 +319,18 @@ final class MeetingSession: ObservableObject {
       "meeting", "finished",
       "segments=\(transcript?.segments.count ?? 0) audio=\(audioOutcome) silent_at_stop_seconds=\(route?.ongoingSilenceSeconds ?? 0)"
     )
+    workflow.finalize(&transcript, elapsed: elapsed, reason: reason)
     if selectedMeeting != nil && saveError.isEmpty { unsaved = false }
+    if reason.isComplete, saveError.isEmpty, let id = selectedMeeting, let transcript,
+      !transcript.segments.isEmpty, hooks?.isOn == true
+    {
+      let workflow = workflow
+      Task { @MainActor [weak self] in
+        let saved = await Task.detached { workflow.isSavedComplete(id) }.value
+        guard saved else { return }
+        self?.hooks?.notify(.meetingSaved, transcript: transcript)
+      }
+    }
     workflow.release()
     state = .idle
     switch reason {
@@ -412,7 +423,7 @@ final class MeetingSession: ObservableObject {
       }
     } catch { message = L10n.error(error) }
   }
-  func shutdown() {
+  func prepareShutdown() {
     preparation?.cancel()
     tracks?.cancel()
     timer?.invalidate()

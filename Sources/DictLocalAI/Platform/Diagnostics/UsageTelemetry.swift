@@ -11,7 +11,7 @@ enum UsageTelemetry {
   }
 
   enum Action: String {
-    case toggleLivePreview
+    case toggleLivePreview, toggleHooks
     case chooseFile, replaceFile, retryFile, cancelFile
     case toggleSpeakers, toggleSpeakerReview, confirmSpeakerMerge, dismissSpeakerMerge
     case copyTranscript, exportTXT, exportJSON, exportAudit
@@ -19,6 +19,7 @@ enum UsageTelemetry {
     case saveEdits, refreshHistory, clearHistoryPrompt, clearHistoryConfirm
     case deleteEntryPrompt, deleteEntryConfirm, selectEntry, renameEntryPrompt, renameEntryConfirm
     case removeAllAudioPrompt, removeAllAudioConfirm
+    case openHooksFile
     case openLogs = "open_logs"
     case modelInstall, modelReinstall
     case toggleSidebar, changeSettingsTab, toggleSetup, refreshMicrophones

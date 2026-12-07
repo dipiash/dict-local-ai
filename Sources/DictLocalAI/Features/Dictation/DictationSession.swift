@@ -68,6 +68,8 @@ final class DictationSession: ObservableObject {
   private var session: RecognitionSession?
   private var sentSamples = 0
   private var recording: DictationRecording?
+  var hooks: HookService?
+  private var hookTask: Task<Void, Never>?
   @Published private(set) var recordID: UUID?
   private let captureStop = DictationCaptureStop()
   private let cleanup: DictationRecordCleanup
@@ -407,7 +409,22 @@ final class DictationSession: ObservableObject {
       guard let self, self.session === current else { return }
       switch result {
       case .success:
-        self.deliver(insertText: nil)
+        let duration = Double(self.sentSamples) / 16_000
+        guard self.hooks?.isOn == true,
+          let preview = DictationCompletion(transcript: self.transcript, duration: duration)
+        else {
+          self.deliver(insertText: nil)
+          return
+        }
+        self.hookTask = Task { @MainActor [weak self] in
+          let replacement = await self?.hooks?.beforeInsert(
+            preview.text, transcript: preview.transcript)
+          guard let self, !Task.isCancelled, self.session === current, !current.cancelled else {
+            return
+          }
+          self.hookTask = nil
+          self.deliver(insertText: replacement)
+        }
       case .failure(let error):
         DiagnosticLog.shared.event("dictation", "recognition_failed", "error=\(type(of: error))")
         self.interruptRecord()
@@ -479,6 +496,11 @@ final class DictationSession: ObservableObject {
       Task.detached(priority: .utility) {
         if await recording.close().value { matchSaved(recordID) }
       }
+    }
+    if outcome == .inserted || outcome == .pasteRequested {
+      hooks?.notify(
+        .dictationInserted, transcript: completion.transcript,
+        text: insertText ?? completion.text)
     }
     DiagnosticLog.shared.event(
       "dictation", "completed",
@@ -599,6 +621,8 @@ final class DictationSession: ObservableObject {
     let recording = recording
     captureStop.begin(capture: audio, requestID: requestID, recording: recording)
     interruptRecord()
+    hookTask?.cancel()
+    hookTask = nil
     session?.cancel()
     pipeline?.cancel()
     pipeline = nil
@@ -620,6 +644,8 @@ final class DictationSession: ObservableObject {
     DiagnosticLog.shared.event("dictation", "cancel", "phase=\(phase)")
     preparingMicrophone = false
     pendingFinish = false
+    hookTask?.cancel()
+    hookTask = nil
     session?.cancel()
     session = nil
     workflow.release(lease)
@@ -736,7 +762,7 @@ final class DictationSession: ObservableObject {
       }
     }
   }
-  func shutdown() {
+  func prepareShutdown() {
     cancel()
     timer?.invalidate()
     hotkeys.shutdown()

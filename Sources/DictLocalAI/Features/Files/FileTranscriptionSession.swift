@@ -26,6 +26,7 @@ final class FileTranscriptionSession: ObservableObject {
   private nonisolated let saveDeadline = Mutex<ContinuousClock.Instant?>(nil)
   nonisolated let shutdownGate = DispatchSemaphore(value: 0)
   private let loadRecord: @Sendable (UUID) throws -> FileTranscript?
+  var hooks: HookService?
   private var preparation: Task<Void, Never>?
   private var session: RecognitionSession?
   private let recognizer: any FileRecognizing
@@ -358,6 +359,9 @@ final class FileTranscriptionSession: ObservableObject {
       "file", "finished",
       "outcome=\(completion.diagnosticOutcome) segments=\(transcript?.segments.count ?? 0) processed=\(transcript?.processedUntil ?? 0) duration=\(transcript?.duration ?? 0)"
     )
+    if completion.sendsFileHook, let transcript, !transcript.segments.isEmpty {
+      hooks?.fileTranscribed(transcript)
+    }
     switch completion {
     case .success:
       message = L10n.text("files.done-review-the-speakers-and")
