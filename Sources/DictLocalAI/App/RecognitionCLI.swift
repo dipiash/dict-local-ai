@@ -313,7 +313,8 @@ enum RecognitionCommandRunner {
     let tracks = try await MeetingTracks.make(
       recognizer: recognizer, withOwnVoice: microphone != nil,
       onUpdate: { _, _ in }, onFailure: { collector.failure = $0 },
-      onFinalize: { collector.final = ($0, $1) })
+      onFinalize: { collector.final = ($0, $1) },
+      onOwnVoiceFailure: { _ in })
     let system = tracks.system as? MeetingRecognitionPipeline
     let ownVoice = tracks.ownVoice as? MeetingRecognitionPipeline
     let outcome = try await MeetingFileReplay.run(
