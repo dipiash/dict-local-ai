@@ -40,6 +40,10 @@ final class AppServices: ObservableObject {
 
   init(hotkeys: Hotkeys = Hotkeys(tapDriver: .system)) {
     self.hotkeys = hotkeys
+    modes.didChange = { [weak self] in
+      guard self?.modes.active == nil else { return }
+      Task { @MainActor [weak self] in self?.files.resume() }
+    }
     let service = Self.peopleService
     recognizer.ownerVoiceProvider.withLock { $0 = { service.ownerVoiceReference() } }
     service.automaticNaming.withLock { $0 = preferences.nameSpeakersAutomatically }
