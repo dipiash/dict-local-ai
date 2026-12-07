@@ -544,3 +544,6 @@
 "history.could-not-rename" = "Не удалось переименовать запись: %@";
 "transcript.microphone-provisional" = "Микрофон";
 "transcript.me" = "Я";
+"audio.could-not-read-the-video" = "Не удалось прочитать видеофайл. Возможно, он повреждён.";
+"audio.the-video-has-no-sound" = "В видео нет звука.";
+"audio.the-video-is-protected" = "Видео защищено, его нельзя расшифровать.";

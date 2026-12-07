@@ -63,7 +63,7 @@ final class FileTranscriptionSession: ObservableObject {
       return
     }
     let panel = NSOpenPanel()
-    panel.allowedContentTypes = [.audio]
+    panel.allowedContentTypes = MediaAudioFile.chooserTypes
     panel.allowsMultipleSelection = false
     panel.canChooseDirectories = false
     guard panel.runModal() == .OK, let url = panel.url else { return }

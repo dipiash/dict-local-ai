@@ -30,6 +30,31 @@ final class AudioFileReaderTests: IsolatedTestCase {
       }
     }
   }
+  func testContinuousReadOfAacAt44100DoesNotDependOnTheBlockSize() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+      UUID().uuidString + ".m4a")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try writeFixture(url, rate: 44_100, aac: true)
+    let reader = try AudioFileReader(url: url)
+    let session = RecognitionSession()
+    func readAll(block: Int) throws -> [Float] {
+      let sequential = try reader.sequential()
+      var result: [Float] = []
+      while true {
+        let part = try sequential.read(block, session: session)
+        result += part
+        if part.count < block { return result }
+      }
+    }
+    let small = try readAll(block: 8_000)
+    let large = try readAll(block: 140_000)
+    XCTAssertGreaterThan(small.count, 140_000)
+    XCTAssertEqual(small.count, large.count)
+    XCTAssertGreaterThan(small.map { $0 * $0 }.reduce(0, +) / Float(small.count), 0.001)
+    XCTAssertLessThan(zip(small, large).map { abs($0 - $1) }.max() ?? 0, 1e-6)
+    XCTAssertLessThanOrEqual(abs(small.count - reader.sampleCount), 2)
+  }
+
   func testOfflineSampleSourceKeepsAudioInMemoryAndSupportsRandomAccess() throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString + ".wav")
@@ -89,7 +114,7 @@ final class AudioFileReaderTests: IsolatedTestCase {
     }
   }
 
-  private func writeFixture(_ url: URL, rate: Double) throws {
+  private func writeFixture(_ url: URL, rate: Double, aac: Bool = false) throws {
     let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2))
     let count = AVAudioFrameCount(17.125 * rate)
     let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count))
@@ -100,7 +125,14 @@ final class AudioFileReaderTests: IsolatedTestCase {
       channels[0][index] = value
       channels[1][index] = value
     }
-    let file = try AVAudioFile(forWriting: url, settings: format.settings)
-    try file.write(from: buffer)
+    let settings: [String: Any] =
+      aac
+      ? [
+        AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2,
+      ] : format.settings
+    do {
+      let file = try AVAudioFile(forWriting: url, settings: settings)
+      try file.write(from: buffer)
+    }
   }
 }

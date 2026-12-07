@@ -544,3 +544,6 @@
 "history.could-not-rename" = "Unable to rename the record: %@";
 "transcript.microphone-provisional" = "Mic";
 "transcript.me" = "Me";
+"audio.could-not-read-the-video" = "Unable to read this video. The file may be corrupted.";
+"audio.the-video-has-no-sound" = "This video contains no audio.";
+"audio.the-video-is-protected" = "Protected videos cannot be transcribed.";
