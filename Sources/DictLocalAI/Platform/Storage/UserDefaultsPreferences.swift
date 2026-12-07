@@ -10,6 +10,7 @@ protocol PreferencesStorage: AnyObject {
   var recordOwnVoice: Bool { get set }
   var showLivePreview: Bool { get set }
   var hooksEnabled: Bool { get set }
+  var mcpEnabled: Bool { get set }
   var microphone: String { get set }
   var hold: Shortcut { get set }
   var toggle: Shortcut { get set }
@@ -18,6 +19,7 @@ protocol PreferencesStorage: AnyObject {
 enum PreferenceDefaults {
   static let showLivePreview = true
   static let hooksEnabled = false
+  static let mcpEnabled = false
 }
 
 @MainActor
@@ -28,8 +30,8 @@ final class UserDefaultsPreferences: PreferencesStorage {
     self.defaults = defaults
     defaults.register(defaults: [
       "enabled": true, "history": true, "historyAudio": true, "restoreClipboard": true,
-      "hooksEnabled": PreferenceDefaults.hooksEnabled,
       "showLivePreview": PreferenceDefaults.showLivePreview,
+      "hooksEnabled": PreferenceDefaults.hooksEnabled, "mcpEnabled": PreferenceDefaults.mcpEnabled,
       "recordOwnVoice": true,
     ])
   }
@@ -72,6 +74,11 @@ final class UserDefaultsPreferences: PreferencesStorage {
   var hooksEnabled: Bool {
     get { defaults.bool(forKey: "hooksEnabled") }
     set { defaults.set(newValue, forKey: "hooksEnabled") }
+  }
+
+  var mcpEnabled: Bool {
+    get { defaults.bool(forKey: "mcpEnabled") }
+    set { defaults.set(newValue, forKey: "mcpEnabled") }
   }
 
   var microphone: String {

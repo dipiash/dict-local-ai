@@ -11,7 +11,7 @@ enum UsageTelemetry {
   }
 
   enum Action: String {
-    case toggleLivePreview, toggleHooks
+    case toggleLivePreview, toggleHooks, toggleMCP, copyMCPConfig
     case chooseFile, replaceFile, retryFile, cancelFile
     case toggleSpeakers, toggleSpeakerReview, confirmSpeakerMerge, dismissSpeakerMerge
     case copyTranscript, exportTXT, exportJSON, exportAudit

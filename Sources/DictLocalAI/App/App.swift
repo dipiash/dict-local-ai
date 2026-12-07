@@ -624,6 +624,9 @@ enum ApplicationMenus {
     if let command = ReidentifyHistoryArguments.parse(Array(CommandLine.arguments.dropFirst())) {
       ReidentifyHistoryRunner.start(command)
     }
+    if MCPArguments.isRequested(Array(CommandLine.arguments.dropFirst())) {
+      MCPCommandRunner.start()
+    }
     if CommandLine.arguments.contains("--check-localization") {
       LocalizationCheck.printResult()
       return

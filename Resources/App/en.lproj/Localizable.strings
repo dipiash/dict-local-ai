@@ -585,3 +585,11 @@
 "settings.hooks-failure-limits-failed" = "Previous run failed: unable to apply the hook limits. The hook did not start.";
 "settings.hooks-failure-chain-timeout" = "Previous run failed: the hooks for this step exhausted their shared 4-second time budget.";
 "settings.hooks-failure-cancelled" = "The previous hook run was cancelled along with dictation.";
+"settings.mcp" = "MCP";
+"settings.mcp-subtitle" = "Allow tools such as Claude Code and Cursor to request file transcription from this app.";
+"settings.mcp-copied" = "Copied";
+"settings.mcp-copy" = "Copy";
+"settings.mcp-enable" = "Allow MCP clients";
+"settings.mcp-hint" = "Disabled by default. When enabled, a client launching the app with --mcp can request transcription of a specified audio or video file. Recognition takes place on this Mac. The transcript is returned to the MCP client, which may forward it to its provider, and to enabled hooks (hooks with network access may forward it). History, People, voice data and dictation are not exposed. A busy app returns a busy error.";
+"settings.mcp-config" = "Client configuration";
+"settings.mcp-config-hint" = "Copy this into your client’s MCP configuration, such as .mcp.json for Claude Code.";

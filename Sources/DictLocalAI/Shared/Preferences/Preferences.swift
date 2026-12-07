@@ -66,6 +66,15 @@ final class Preferences: ObservableObject {
     }
   }
 
+  @Published var mcpEnabled: Bool {
+    didSet {
+      storage.mcpEnabled = mcpEnabled
+      if oldValue != mcpEnabled {
+        UsageTelemetry.action(.settings, .toggleMCP, value: mcpEnabled)
+      }
+    }
+  }
+
   @Published var microphone: String {
     didSet {
       storage.microphone = microphone
@@ -98,6 +107,7 @@ final class Preferences: ObservableObject {
     restoreClipboard = storage.restoreClipboard
     microphone = storage.microphone
     hooksEnabled = storage.hooksEnabled
+    mcpEnabled = storage.mcpEnabled
     showLivePreview = storage.showLivePreview
     recordOwnVoice = storage.recordOwnVoice
     nameSpeakersAutomatically = storage.nameSpeakersAutomatically
