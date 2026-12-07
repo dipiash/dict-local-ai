@@ -594,7 +594,7 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
   }
 
   private static func isAudioName(_ name: String) -> Bool {
-    !name.isEmpty && !name.hasPrefix(".") && !name.contains("/") && name.hasSuffix(".m4a")
+    !name.isEmpty && !name.hasPrefix(".") && !name.contains("/")
   }
 
   private func updateMeta(_ id: UUID, _ change: (inout FileTranscript) -> Void) throws {
