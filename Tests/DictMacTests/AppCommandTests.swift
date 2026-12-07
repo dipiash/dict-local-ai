@@ -75,7 +75,7 @@ final class AppCommandTests: IsolatedTestCase {
   }
 
   func testEditingCommandWinsOverCustomDictationShortcutOnlyInsideApp() async throws {
-    let keys = Hotkeys()
+    let keys = Hotkeys(tapDriver: .inert)
     keys.toggle = Shortcut(key: 0, modifiers: CGEventFlags.maskCommand.rawValue, label: "Cmd A")
     let toggled = expectation(description: "custom shortcut outside the app")
     var toggles = 0

@@ -28,6 +28,11 @@ jobs:
         run: task install
       - name: Run navigation, layout, History and Storage checks
         run: task test:ui
+      - name: Verify live Secure Input detection
+        env:
+          DICT_LIVE_SECURE_INPUT: "1"
+        run: |
+          /usr/bin/arch -arm64 swift test --filter 'SecureInputTests/testLiveDetectorSeesOwnSecureInputAndLeavesItOff'
       - name: Run live meeting and clipboard scenarios
         run: task test:ui:live
       - name: Quit the test app

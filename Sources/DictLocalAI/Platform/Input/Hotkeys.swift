@@ -18,14 +18,27 @@ final class Hotkeys {
   var isBusy: () -> Bool = { false }
   var onStart: () -> Void = {}
   var onFinish: () -> Void = {}
+  var onFinishWithoutPaste: () -> Void = {}
   var onToggle: () -> Void = {}
   var onCancel: () -> Void = {}
   var onUnavailable: () -> Void = {}
   private let decider = ShortcutStateMachine()
   private var tap: ShortcutEventTap?
   private var observers: [NSObjectProtocol] = []
+  private var secureInput: SecureInputMonitor
+  private let secureProbe: SecureInputProbe
+  private let accessibility: () -> Bool
+  private let tapDriver: ShortcutEventTapDriver
 
-  init() {
+  init(
+    secureInput: SecureInputProbe = .system,
+    accessibility: @escaping () -> Bool = { AXIsProcessTrusted() },
+    tapDriver: ShortcutEventTapDriver
+  ) {
+    self.secureInput = SecureInputMonitor(probe: secureInput)
+    self.secureProbe = secureInput
+    self.accessibility = accessibility
+    self.tapDriver = tapDriver
     decider.setActionHandler { [weak self] action in
       DispatchQueue.main.async {
         MainActor.assumeIsolated { self?.perform(action) }
@@ -45,11 +58,26 @@ final class Hotkeys {
   }
 
   var isInstalled: Bool {
-    guard AXIsProcessTrusted(), let tap else { return false }
+    guard accessibility(), let tap else { return false }
     return tap.isEnabled
   }
 
-  /// Call when the answer of `isBusy` may have changed.
+  var secureInputStatus: SecureInputStatus { secureInput.status }
+
+  var status: HotkeyStatus {
+    HotkeyStatus.classify(
+      accessibility: accessibility(), tapRunning: tap?.isRunning ?? false,
+      tapEnabled: tap?.isEnabled ?? false, secureInput: secureInput.status.active)
+  }
+
+  func secureInputIsOnNow() -> Bool { secureProbe.isEnabled() }
+
+  func pollSecureInput() {
+    guard let changed = secureInput.poll() else { return }
+    DiagnosticLog.shared.event("hotkeys", "secure_input_changed", changed.logFields)
+    if changed.active { decider.releaseHidden() }
+  }
+
   func updateShortcutAvailability() {
     let busy = isBusy()
     decider.configure { $0.busy = busy }
@@ -61,7 +89,7 @@ final class Hotkeys {
   }
 
   @discardableResult func install() -> Bool {
-    guard AXIsProcessTrusted() else {
+    guard accessibility() else {
       shutdown()
       return false
     }
@@ -69,7 +97,7 @@ final class Hotkeys {
     if let tap { return tap.enable() }
     let created = ShortcutEventTap(
       decide: { [decider] type, event in decider.handle(ShortcutEvent(type, event)) },
-      disabled: { [decider] in decider.tapDisabled() })
+      disabled: { [decider] in decider.tapDisabled() }, driver: tapDriver)
     let enabled = created.start()
     if created.isRunning { tap = created }
     return enabled
@@ -92,6 +120,7 @@ final class Hotkeys {
     switch action {
     case .start: onStart()
     case .finish: onFinish()
+    case .finishWithoutPaste: onFinishWithoutPaste()
     case .toggle: onToggle()
     case .cancel: onCancel()
     case .unavailable: onUnavailable()

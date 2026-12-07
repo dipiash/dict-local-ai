@@ -97,7 +97,7 @@ final class ShortcutConcurrencyTests: IsolatedTestCase {
       case .start:
         XCTAssertFalse(started, "duplicate start at \(index): \(actions)", file: file, line: line)
         started = true
-      case .finish:
+      case .finish, .finishWithoutPaste:
         XCTAssertTrue(
           started, "finish without start at \(index): \(actions)", file: file, line: line)
         started = false
