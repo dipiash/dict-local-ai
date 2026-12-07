@@ -8,6 +8,18 @@ final class RecordBox: Sendable {
 }
 
 final class DictationRecording: Sendable {
+  private final class ReplaySource: Sendable {
+    private let reader: Mutex<SequentialAudioReader>
+
+    init(_ reader: sending SequentialAudioReader) {
+      self.reader = Mutex(reader)
+    }
+
+    func read(_ count: Int, session: RecognitionSession) throws -> [Float] {
+      try reader.withLock { try $0.read(count, session: session) }
+    }
+  }
+
   nonisolated static func temporaryDirectory(in root: URL = Paths.data) -> URL {
     root.appendingPathComponent("Dictation Temp", isDirectory: true)
   }
@@ -144,11 +156,11 @@ final class DictationRecording: Sendable {
     guard let reader = await reader() else {
       throw AppFailure("audio.could-not-decode-the-audio")
     }
-    let source = Mutex(reader)
+    let source = ReplaySource(reader)
     var fed = 0
     while !session.cancelled {
-      let samples = try await Task.detached(priority: .userInitiated) {
-        try source.withLock { try $0.read(piece, session: session) }
+      let samples = try await Task.detached(priority: .userInitiated) { @Sendable in
+        try source.read(piece, session: session)
       }.value
       if samples.isEmpty { break }
       await sink(samples, fed)
