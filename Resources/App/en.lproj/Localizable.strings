@@ -43,7 +43,7 @@
 "dictation.listening" = "Listening…";
 "dictation.no-speech-detected" = "No speech detected.";
 "dictation.busy-meeting" = "A meeting is running. Dictation is not available.";
-"dictation.busy-file" = "A file is being transcribed. Dictation is not available.";
+"dictation.busy-file" = "You can start dictating once the current file finishes.";
 "dictation.paste-requested-check-the-target" = "Paste requested. Check the target field. The text is available in the app menu.";
 "dictation.preparing-to-record" = "Preparing to record…";
 "dictation.process-again" = "Process Again";
@@ -75,7 +75,7 @@
 "files.check-for-possible-speaker-merges" = "Check for possible speaker merges and splits";
 "files.choose-an-audio-recording-up" = "Choose an audio recording up to three hours long.";
 "files.choose-another-file" = "Choose Another File";
-"files.choose-file" = "Choose File…";
+"files.choose-file" = "Choose Files…";
 "files.comparison-windows" = "%1$@–%2$@ · independent windows: %3$@";
 "files.confirm-these-segments-have-the" = "Confirm These Segments Have the Same Speaker?";
 "files.could-not-identify-speakers-you" = "Could not identify speakers: %@. You can save the text without speaker labels or try again.";
@@ -549,3 +549,11 @@
 "audio.the-video-is-protected" = "Protected videos cannot be transcribed.";
 "settings.show-live-preview" = "Show text while dictating";
 "settings.show-live-preview-hint" = "Recent words appear in grey in the recording panel as you speak. Text is inserted into your app only after you stop; the preview does not alter the final transcript.";
+"files.cancel-all" = "Cancel All";
+"files.status-cancelled" = "Canceled";
+"files.status-done" = "Done";
+"files.status-failed" = "Error";
+"files.status-running" = "Processing";
+"files.status-waiting" = "Waiting";
+"files.waiting-for-dictation" = "The queue pauses for 15 seconds to give you time to begin dictating.";
+"files.waiting-for-the-recording" = "File processing resumes when the current recording finishes.";

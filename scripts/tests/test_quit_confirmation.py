@@ -12,7 +12,9 @@ class QuitConfirmationContractTests(unittest.TestCase):
         self.assertIn('window.makeKeyAndOrderFront(nil)', APP)
         self.assertIn('alert.beginSheetModal(for: window)', APP)
         self.assertNotIn('alert.runModal()', APP)
-        self.assertIn('reply(toApplicationShouldTerminate: confirmed)', APP)
+        self.assertIn('shutdownThenReply(to: application)', APP)
+        self.assertIn('reply(toApplicationShouldTerminate: false)', APP)
+        self.assertIn('reply(toApplicationShouldTerminate: true)', APP)
 
     def test_logs_all_quit_outcomes(self):
         for event in ('quit_confirmation_required', 'quit_confirmation_presented',

@@ -121,18 +121,25 @@ final class AppServices: ObservableObject {
       matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0, dictation: true) })
     session.ready = { [weak self] in self?.ready == true }
     history.activeDictationID = { [weak session] in session?.recordID }
+    session.onBlockedByFile = { [weak self] in self?.files.dictationWanted() }
+    session.onRecordingStarted = { [weak self] in self?.files.dictationRecordingStarted() }
     return session
   }()
-  lazy var files = FileTranscriptionSession(
-    recognizer: recognizer,
-    workflow: FileTranscriptionWorkflow(modes: modes, writer: { try RecordingDatabase.require() }),
-    preferences: preferences,
-    historySaved: history.didSaveHistory,
-    historySaveFailed: { [history] in history.reportSaveFailure($0, category: .file) },
-    inspectDuration: AudioFileReader.inspectDuration,
-    ready: { [weak self] in self?.ready == true },
-    speakerModelsReady: { [weak self] in self?.speakerModelsReady == true },
-    matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0) })
+  lazy var files: FileTranscriptionSession = {
+    let session = FileTranscriptionSession(
+      recognizer: recognizer,
+      workflow: FileTranscriptionWorkflow(
+        modes: modes, writer: { try RecordingDatabase.require() }),
+      preferences: preferences,
+      historySaved: history.didSaveHistory,
+      historySaveFailed: { [history] in history.reportSaveFailure($0, category: .file) },
+      inspectDuration: AudioFileReader.inspectDuration,
+      ready: { [weak self] in self?.ready == true },
+      speakerModelsReady: { [weak self] in self?.speakerModelsReady == true },
+      matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0) },
+      loadRecord: { try RecordingDatabase.require().load($0) })
+    return session
+  }()
   lazy var meeting = MeetingSession(
     recognizer: recognizer, preferences: preferences,
     workflow: MeetingWorkflow(modes: modes, journal: MeetingJournal()),
@@ -337,11 +344,39 @@ final class AppServices: ObservableObject {
     }
   }
 
-  func shutdown() {
+  func prepareShutdown(savesFiles: Bool = true) {
     history.audio.stop()
     meeting.shutdown()
-    files.shutdown()
+    files.prepareShutdown(saveCurrent: savesFiles)
     dictation.shutdown()
-    HistoryAudioFile.finalizeAllBeforeExit(closeAdmission: true)
+  }
+
+  nonisolated static func finishShutdown(closingAudioAdmission: Bool = false) {
+    HistoryAudioFile.finalizeAllBeforeExit(closeAdmission: closingAudioAdmission)
+    MeetingJournal.writer.sync {}
+  }
+
+  nonisolated static func finishShutdown(
+    afterFiles gate: DispatchSemaphore,
+    allowance: TimeInterval = FileTranscriptionSession.saveAllowance,
+    abandon: @Sendable () -> Void,
+    finalize: @Sendable (_ last: Bool) -> Void = {
+      AppServices.finishShutdown(closingAudioAdmission: $0)
+    }
+  ) {
+    let deadline = DispatchTime.now() + allowance
+    finalize(false)
+    if gate.wait(timeout: deadline) == .timedOut { abandon() }
+    finalize(true)
+  }
+
+  func shutdown() {
+    prepareShutdown(savesFiles: false)
+    if !QuitCompletionWaiter.waitForCompletion(work: {
+      Self.finishShutdown(closingAudioAdmission: true)
+    }) {
+      DiagnosticLog.shared.event(
+        "app", "shutdown_timeout", "ms=\(Int(QuitCompletionWaiter.defaultLimit * 1_000))")
+    }
   }
 }
