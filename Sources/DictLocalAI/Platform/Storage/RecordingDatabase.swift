@@ -19,20 +19,5 @@ enum RecordingDatabase {
     }
   }
 
-  static func recoverPendingAudio() {
-    do {
-      let directory = HistoryAudioFile.directory(in: Paths.data)
-      try require().recoverPendingAudio { name in
-        HistoryAudioFile.isDecodable(directory.appendingPathComponent(name))
-      }
-      DispatchQueue.main.async {
-        NotificationCenter.default.post(name: .recordingStoreDidChange, object: nil)
-      }
-    } catch {
-      DiagnosticLog.shared.event(
-        "history-db", "audio_recovery_failed", DiagnosticFields.error(error))
-    }
-  }
-
   static func require() throws -> RecordingStore { try shared.get() }
 }

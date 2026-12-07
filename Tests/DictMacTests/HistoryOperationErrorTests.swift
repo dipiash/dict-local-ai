@@ -23,6 +23,59 @@ final class HistoryOperationErrorTests: IsolatedTestCase {
     XCTAssertEqual(store.error, shown)
   }
 
+  func testOpenCardShowsTheAudioLinkWrittenAfterItWasOpened() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let recordings = try RecordingStore(url: folder.appendingPathComponent("recordings.sqlite3"))
+    let id = try recordings.create(FileTranscript(source: "Card", duration: 1), category: .meeting)
+    let store = HistoryStore(history: RecordingHistory(repository: { recordings }))
+    try await Task.sleep(for: .milliseconds(300))
+    store.selectDraft(id)
+    XCTAssertNil(store.draftDocument?.audioFile)
+
+    try recordings.setAudioReference(id: id, name: "late.m4a")
+    store.reload()
+    try await Task.sleep(for: .milliseconds(300))
+
+    XCTAssertEqual(store.draftDocument?.audioFile, "late.m4a")
+  }
+
+  func testEditsStartedBeforeTheAudioLinkStillSaveAndKeepTheLink() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let recordings = try RecordingStore(url: folder.appendingPathComponent("recordings.sqlite3"))
+    var document = FileTranscript(source: "Edit", duration: 1)
+    document.segments = [TranscriptSegment(start: 0, end: 1, text: "before")]
+    let id = try recordings.create(document, category: .meeting)
+    let store = HistoryStore(history: RecordingHistory(repository: { recordings }))
+    try await Task.sleep(for: .milliseconds(300))
+    store.selectDraft(id)
+    store.editDraftSegment(0, text: "after")
+
+    try recordings.setAudioReference(id: id, name: "late.m4a")
+
+    XCTAssertTrue(store.saveDraft())
+    XCTAssertEqual(try recordings.load(id)?.segments.first?.text, "after")
+    XCTAssertEqual(try recordings.load(id)?.audioFile, "late.m4a")
+  }
+
+  func testOpenCardShowsTheInterruptionMarkerSetAfterItWasOpened() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let recordings = try RecordingStore(url: folder.appendingPathComponent("recordings.sqlite3"))
+    let id = try recordings.create(FileTranscript(source: "Cut", duration: 1), category: .meeting)
+    let store = HistoryStore(history: RecordingHistory(repository: { recordings }))
+    try await Task.sleep(for: .milliseconds(300))
+    store.selectDraft(id)
+    XCTAssertNil(store.draftDocument?.interrupted)
+
+    XCTAssertEqual(try recordings.recoverInterruptedMeetings { _ in true }, [id])
+    store.reload()
+    try await Task.sleep(for: .milliseconds(300))
+
+    XCTAssertEqual(store.draftDocument?.interrupted, true)
+  }
+
   func testSuccessfulSaveDeletesTheSaveFailureItShowed() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -181,5 +234,53 @@ final class HistoryOperationErrorTests: IsolatedTestCase {
 
     XCTAssertEqual(try refreshes(), before)
     XCTAssertEqual(store.draftDocument?.segments.first?.text, "one")
+  }
+
+  private func linkStore(_ id: inout UUID) throws -> (HistoryStore, RecordingStore, URL) {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let recordings = try RecordingStore(url: folder.appendingPathComponent("recordings.sqlite3"))
+    var document = FileTranscript(source: "Meeting", duration: 4)
+    document.segments = [TranscriptSegment(start: 0, end: 1, text: "Hello", speakerID: "1")]
+    id = try recordings.create(document, category: .meeting)
+    return (HistoryStore(history: RecordingHistory(repository: { recordings })), recordings, folder)
+  }
+
+  private func grow(_ recordings: RecordingStore, _ id: UUID) throws {
+    try recordings.append(
+      id, segments: [TranscriptSegment(start: 1, end: 2, text: "Late", speakerID: "2")], until: 2)
+  }
+
+  func testTheLinkContextFollowsTheLayoutWhenTheRecordGrewAndTheDraftIsClean() async throws {
+    var id = UUID()
+    let (store, recordings, folder) = try linkStore(&id)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try await Task.sleep(for: .milliseconds(300))
+    store.selectDraft(id)
+    let before = try XCTUnwrap(store.linkContext)
+
+    try grow(recordings, id)
+    store.reload()
+    try await Task.sleep(for: .milliseconds(300))
+
+    let after = try XCTUnwrap(store.linkContext)
+    XCTAssertEqual(after.recording, id)
+    XCTAssertNotEqual(after.layoutHash, before.layoutHash)
+  }
+
+  func testAnEditedDraftHasNoLinkContextOnceTheRecordGrew() async throws {
+    var id = UUID()
+    let (store, recordings, folder) = try linkStore(&id)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try await Task.sleep(for: .milliseconds(300))
+    store.selectDraft(id)
+    store.renameDraftSpeaker("1", name: "Typed")
+    XCTAssertNotNil(store.linkContext)
+
+    try grow(recordings, id)
+    store.reload()
+    try await Task.sleep(for: .milliseconds(300))
+
+    XCTAssertTrue(store.draftDirty)
+    XCTAssertNil(store.linkContext, "Links of the old layout must not be shown beside the edit")
   }
 }

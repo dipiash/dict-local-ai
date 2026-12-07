@@ -105,4 +105,53 @@ final class HistoryAudioRetentionTests: XCTestCase {
     try store.delete(id)
     XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
   }
+
+  private func meetingWithOwnVoice(_ store: RecordingStore, _ number: Int = 1) throws -> UUID {
+    let id = try record(store, audioFile: "system-\(number).m4a", category: .meeting)
+    FileManager.default.createFile(
+      atPath: audio.appendingPathComponent("own-\(number).m4a").path, contents: Data([1]))
+    try store.setOwnVoiceAudioReference(id: id, name: "own-\(number).m4a")
+    return id
+  }
+
+  func testDeletingAMeetingDeletesBothAudioFiles() throws {
+    let store = try store()
+    let id = try meetingWithOwnVoice(store)
+    XCTAssertEqual(try store.load(id)?.ownVoiceAudioFile, "own-1.m4a")
+    try store.delete(id)
+    XCTAssertFalse(exists("system-1.m4a"))
+    XCTAssertFalse(exists("own-1.m4a"))
+  }
+
+  func testClearingAHistoryCategoryDeletesBothAudioFiles() throws {
+    let store = try store()
+    _ = try meetingWithOwnVoice(store)
+    try store.deleteAll(category: .meeting)
+    XCTAssertFalse(exists("system-1.m4a"))
+    XCTAssertFalse(exists("own-1.m4a"))
+  }
+
+  func testSavingTheTranscriptKeepsTheOwnVoiceLink() throws {
+    let store = try store()
+    let id = try meetingWithOwnVoice(store)
+    var edited = try XCTUnwrap(store.load(id))
+    edited.ownVoiceAudioFile = nil
+    edited.segments = [TranscriptSegment(start: 0, end: 1, text: "Edited")]
+    try store.replace(id, transcript: edited)
+    XCTAssertEqual(try store.load(id)?.ownVoiceAudioFile, "own-1.m4a")
+    XCTAssertEqual(try store.load(id)?.audioFile, "system-1.m4a")
+  }
+
+  func testRemovingAllSavedAudioDeletesOwnVoiceFilesExceptThoseInUse() throws {
+    let store = try store()
+    let running = try meetingWithOwnVoice(store, 1)
+    let finished = try meetingWithOwnVoice(store, 2)
+    _ = try store.clearSavedAudio(active: { ["own-1.m4a"] })
+    XCTAssertTrue(exists("own-1.m4a"))
+    XCTAssertEqual(try store.load(running)?.ownVoiceAudioFile, "own-1.m4a")
+    XCTAssertFalse(exists("own-2.m4a"))
+    XCTAssertFalse(exists("system-2.m4a"))
+    XCTAssertNil(try store.load(finished)?.ownVoiceAudioFile)
+    XCTAssertNil(try store.load(finished)?.audioFile)
+  }
 }

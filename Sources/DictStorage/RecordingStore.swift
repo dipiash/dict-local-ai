@@ -366,11 +366,6 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
           }
         }
         meta.audioFile = stored?.audioFile
-        if expecting == nil, meta.audioFile == nil, let name = transcript.audioFile,
-          hasStoredAudio(name)
-        {
-          meta.audioFile = name
-        }
         meta.audioFileInProgress = stored?.audioFileInProgress
         meta.ownVoiceAudioFile = stored?.ownVoiceAudioFile
         meta.ownVoiceAudioFileInProgress = stored?.ownVoiceAudioFileInProgress
@@ -410,12 +405,6 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
       }
 
     }
-  }
-
-  private func hasStoredAudio(_ name: String) -> Bool {
-    guard !name.isEmpty, !name.contains("/"), !name.hasPrefix(".") else { return false }
-    guard let audioDirectory else { return true }
-    return FileManager.default.fileExists(atPath: audioDirectory.appendingPathComponent(name).path)
   }
 
   private func customTitle(_ id: UUID, stored: FileTranscript?) throws -> String? {

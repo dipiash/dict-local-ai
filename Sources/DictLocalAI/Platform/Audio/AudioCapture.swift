@@ -13,38 +13,58 @@ struct Microphone: Identifiable {
 
 final class CapturedAudio: Sendable {
   struct State {
-    var samples: [Float] = []
+    var pending: [Float] = []
+    var total = 0
     var running = false
     var generation = UUID()
     var failed = false
     var energy: Float = 0
+    var sink: (@Sendable ([Float]) -> Void)?
+    var stalled = false
   }
   let state = Mutex(State())
+  let pendingLimit: Int
+  init(pendingLimit: Int = AudioWindow.sampleRate * 30) { self.pendingLimit = pendingLimit }
 }
 
 actor AudioCapture: DictationCapturing {
   private var engine: AVAudioEngine?
-  private nonisolated let captured = CapturedAudio()
+  nonisolated let captured: CapturedAudio
   private let onInterruption: @MainActor @Sendable () -> Void
   private var observer: NSObjectProtocol?
   private var tapInstalled = false
   private var activeRequestID: UUID?
   init(onInterruption: @escaping @MainActor @Sendable () -> Void) {
     self.onInterruption = onInterruption
+    captured = CapturedAudio()
+  }
+  init(onInterruption: @escaping @MainActor @Sendable () -> Void, pendingLimit: Int) {
+    self.onInterruption = onInterruption
+    captured = CapturedAudio(pendingLimit: pendingLimit)
   }
   nonisolated var isRunning: Bool { captured.state.withLock { $0.running } }
-  nonisolated var count: Int { captured.state.withLock { $0.samples.count } }
+  nonisolated var count: Int { captured.state.withLock { $0.total } }
   nonisolated var level: Float { captured.state.withLock { $0.energy } }
-  nonisolated func copy(from start: Int = 0) -> [Float] {
-    // From 0 the array is shared, not copied: a 30 minute buffer is about 115 MB.
-    captured.state.withLock {
-      start <= 0 ? $0.samples : Array($0.samples[min(start, $0.samples.count)...])
+  nonisolated var stalled: Bool { captured.state.withLock { $0.stalled } }
+  nonisolated func attach(sink: @escaping @Sendable ([Float]) -> Void) {
+    captured.state.withLock { state in
+      if !state.pending.isEmpty { sink(state.pending) }
+      state.sink = sink
+    }
+  }
+  nonisolated func drain() -> [Float] {
+    captured.state.withLock { state in
+      defer { state.pending = [] }
+      return state.pending
     }
   }
   nonisolated func erase() {
     captured.state.withLock {
-      $0.samples.removeAll()
+      $0.pending = []
+      $0.total = 0
       $0.energy = 0
+      $0.sink = nil
+      $0.stalled = false
     }
   }
   func start(deviceID: String, requestID: UUID) throws {
@@ -166,16 +186,37 @@ actor AudioCapture: DictationCapturing {
         }
         return
       }
-      captured.state.withLock { state in
-        guard state.running, state.generation == generation, !state.failed else { return }
-        let samples = converted.prefix(max(0, AudioWindow.maximumSamples - state.samples.count))
-        state.samples.append(contentsOf: samples)
+      let overflowed = captured.state.withLock { state -> Bool in
+        guard state.running, state.generation == generation, !state.failed else { return false }
+        let samples = PCM16.roundTrip(
+          Array(converted.prefix(max(0, AudioWindow.maximumSamples - state.total))))
+        state.sink?(samples)
+        state.pending.append(contentsOf: samples)
+        state.total += samples.count
         if !samples.isEmpty {
           state.energy = min(
             1, sqrt(samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(samples.count)) * 8)
         }
+        guard state.pending.count > captured.pendingLimit else { return false }
+        state.stalled = true
+        state.failed = true
+        return true
+      }
+      if overflowed {
+        Task { @MainActor in
+          guard captured.state.withLock({ $0.running && $0.generation == generation }) else {
+            return
+          }
+          interrupted?()
+        }
       }
     }
+  }
+
+  func stopAndDrain(requestID: UUID) -> [Float] {
+    guard activeRequestID == requestID else { return [] }
+    stopEngine()
+    return drain()
   }
 
   func stop(requestID: UUID, discard: Bool = false) {

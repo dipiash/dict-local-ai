@@ -7,7 +7,7 @@ public struct AudioWindow: Equatable, Sendable {
   public static let frameSamples = 1_280
   public static let chunkSamples = 128_000
   public static let contextSamples = 48_640
-  public static let maximumSamples = 30 * 60 * sampleRate
+  public static let maximumSamples = FileTranscript.maximumSeconds * sampleRate
 
   public static func next(start: Int, available: Int, final: Bool) -> AudioWindow? {
     guard start < available else { return nil }
