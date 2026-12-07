@@ -11,6 +11,7 @@ UI_PID=""
 UI_LOG_FILE=""
 UI_WAS_RUNNING=0
 UI_CLEANUP_HOOK=""
+UI_EXTRA_ENV=()
 
 ui_fail() {
   echo "FAIL: $*" >&2
@@ -152,7 +153,10 @@ ui_start() {
   ui_make_fixture
   ui_seed_history
   touch "$UI_ROOT/launched"
-  open -n -a "$APP" --env "DICT_DATA_DIR=$UI_DATA" --env "DICT_LOG_DIR=$UI_LOGS"
+  local extra=()
+  local pair
+  for pair in ${UI_EXTRA_ENV[@]+"${UI_EXTRA_ENV[@]}"}; do extra+=(--env "$pair"); done
+  open -n -a "$APP" --env "DICT_DATA_DIR=$UI_DATA" --env "DICT_LOG_DIR=$UI_LOGS" ${extra[@]+"${extra[@]}"}
   local waited=0
   while [[ -z "$UI_LOG_FILE" ]]; do
     UI_LOG_FILE="$(find "$UI_LOGS" -maxdepth 1 -name 'session-*.log' -newer "$UI_ROOT/launched" | head -1)"
@@ -387,6 +391,41 @@ on isFront()
 end isFront
 
 -- Keys and clicks go to the active app, so stop instead of typing into someone else's window.
+on typeInto(ident, txt)
+  set el to my waitById(ident, 5)
+  my requireFront()
+  tell application "System Events"
+    try
+      set focused of el to true
+    end try
+    delay 0.3
+    my requireFront()
+    keystroke txt
+    delay 0.3
+  end tell
+  if (my attrOf(el, "AXValue")) is not txt then
+    tell application "System Events"
+      try
+        set value of el to txt
+      end try
+      delay 0.3
+    end tell
+  end if
+  if (my attrOf(el, "AXValue")) is not txt then error "Could not type into " & ident & ": " & my describeField(ident)
+end typeInto
+
+on describeField(ident)
+  set el to my findById(ident)
+  if el is missing value then return ident & " not found"
+  set isOn to "unknown"
+  tell application "System Events"
+    try
+      set isOn to (enabled of el) as text
+    end try
+  end tell
+  return ident & " value='" & (my attrOf(el, "AXValue")) & "' enabled=" & isOn
+end describeField
+
 on requireFront()
   if not my isFront() then error "Test window is not active: the test copy lost the focus, nothing was typed"
 end requireFront

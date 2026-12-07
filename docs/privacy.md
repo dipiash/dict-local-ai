@@ -10,7 +10,7 @@ Dictation uses microphone permission; system-wide shortcuts and insertion use Ac
 
 ## Voice profiles
 
-Voice profile samples store encrypted voice embeddings with consent and source metadata. Names and sample metadata (including consent, source, duration and timestamps) are unencrypted. The storage layer has no separate copy of the source audio or its original path.
+File enrollment requires an intentional selection and recorded consent. The app validates the sample and stores an encrypted voice embedding with consent and source metadata. Names and sample metadata (including consent, source, duration and timestamps) are unencrypted. The storage layer has no separate copy of the source audio or its original path.
 
 The `People/` directory is separate from transcript history. Voice embeddings use AES-256-GCM; the key is stored in the user's login Keychain, not in the data directory or synced to iCloud. The application retrieves it through Apple's `/usr/bin/security` utility. This is not process-level isolation: another process with equivalent user access may be able to retrieve the key without prompting. Administrator access, pre-existing copies and Keychain backup/restore behavior are outside this protection. Time Machine excludes `People/`; restoring a Mac may require enrollment again.
 

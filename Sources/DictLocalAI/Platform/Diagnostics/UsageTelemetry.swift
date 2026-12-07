@@ -38,7 +38,7 @@ enum UsageTelemetry {
 
   static func settingsRequested(_ tab: String) {
     let allowed: Set<String> = [
-      "general", "permissions", "models", "shortcuts", "microphone", "storage", "startup",
+      "general", "permissions", "models", "shortcuts", "microphone", "storage", "people", "startup",
     ]
     guard allowed.contains(tab) else { return }
     DiagnosticLog.shared.event("usage", "settings_requested", "tab=\(tab)")

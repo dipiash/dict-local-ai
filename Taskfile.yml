@@ -61,6 +61,9 @@ tasks:
   ui:storage-settings:
     desc: Check Settings > Storage on a throw-away data folder (DICT_DATA_DIR)
     cmds: [bash scripts/development/ui-storage-settings-macos.sh]
+  ui:people-settings:
+    desc: Check People settings and file enrollment in an isolated macOS session
+    cmds: [bash scripts/development/ui-people-settings-macos.sh]
   ui:clipboard-restore:
     desc: Check that the clipboard is restored after a dictation (uses your clipboard, microphone and speakers)
     cmds: [bash scripts/development/ui-clipboard-restore-macos.sh]
@@ -71,6 +74,7 @@ tasks:
       - task: ui:geometry
       - task: ui:history-audio
       - task: ui:storage-settings
+      - task: ui:people-settings
   test:ui:live:
     desc: "Live UI scenarios: start a meeting, move windows and press menu items. Run only when you are away from the computer and no real meeting is running"
     cmds:

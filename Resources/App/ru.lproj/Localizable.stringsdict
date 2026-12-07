@@ -82,5 +82,45 @@
 			<string>%lld файла</string>
 		</dict>
 	</dict>
+	<key>people.merge-conflicts</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>few</key>
+			<string>В %lld слотах целевой профиль был отклонён: обе связи там удалятся.</string>
+			<key>many</key>
+			<string>В %lld слотах целевой профиль был отклонён: обе связи там удалятся.</string>
+			<key>one</key>
+			<string>В %lld слоте целевой профиль был отклонён: обе связи там удалятся.</string>
+			<key>other</key>
+			<string>В %lld слота целевой профиль был отклонён: обе связи там удалятся.</string>
+		</dict>
+	</dict>
+	<key>people.delete-linked</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>few</key>
+			<string>С этим профилем связаны %lld записи истории.</string>
+			<key>many</key>
+			<string>С этим профилем связаны %lld записей истории.</string>
+			<key>one</key>
+			<string>С этим профилем связана %lld запись истории.</string>
+			<key>other</key>
+			<string>С этим профилем связаны %lld записи истории.</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

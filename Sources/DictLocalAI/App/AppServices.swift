@@ -5,6 +5,14 @@ import DictCore
 
 @MainActor
 final class AppServices: ObservableObject {
+  private static let peopleService = PeopleService.live()
+  let people = PeopleModel(service: AppServices.peopleService)
+  lazy var sampleImport: VoiceSampleImportModel = {
+    let people = people
+    return VoiceSampleImportModel(
+      saver: AppServices.peopleService, makeAnalyzer: { try VoiceSampleAnalyzer.live() },
+      onSaved: { await people.reload() })
+  }()
   let preferences = Preferences(storage: PreferencesFactory.make())
   let history = HistoryStore(
     history: RecordingHistory(repository: { try RecordingDatabase.require() }))
