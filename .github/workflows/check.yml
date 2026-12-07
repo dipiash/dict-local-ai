@@ -32,7 +32,7 @@ jobs:
         run: actionlint -color
       - name: Check configuration and documentation formatting
         run: |
-          git ls-files -z -- '*.json' '*.jsonc' '*.yml' '*.yaml' '*.md' ':!:Resources/Licenses/**' ':!:Resources/Models/**' ':!:scripts/tests/fixtures/voice_gate_medoid_parity.json' \
+          git ls-files -z -- '*.json' '*.jsonc' '*.yml' '*.yaml' '*.md' ':!:Resources/Licenses/**' ':!:Resources/Models/**' ':!:scripts/tests/fixtures/voice_gate_medoid_parity.json' ':!:scripts/tests/fixtures/voice_match_parity.json' \
             | xargs -0 -r biome format --
       - name: Check syntax of all tracked Python scripts
         run: git ls-files -z -- '*.py' | xargs -0 -r python3 -m py_compile --

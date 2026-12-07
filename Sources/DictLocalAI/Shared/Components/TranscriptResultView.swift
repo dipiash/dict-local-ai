@@ -10,20 +10,27 @@ struct TranscriptResultView: View {
   var assignSpeaker: ((Int, String?) -> Void)?
   var addSpeaker: ((Int) -> Void)?
   var playFromTimestamp: ((Double) -> Void)?
+  var profileNames: [String: String] = [:]
+  var speakerExtras: ((String) -> AnyView)?
   var body: some View {
+    let shown = profileNames.isEmpty ? transcript : transcript.showingProfileNames(profileNames)
     VStack(alignment: .leading) {
-      if editable && !transcript.speakerIDs.isEmpty {
+      if (editable || speakerExtras != nil) && !transcript.speakerIDs.isEmpty {
         DisclosureGroup(L10n.text("transcript.speaker-names")) {
           ScrollView {
             ForEach(transcript.speakerIDs, id: \.self) { id in
               VStack(alignment: .leading) {
-                TextField(
-                  transcript.speakerTitle(id),
-                  text: Binding(
-                    get: { transcript.speakerNames[id] ?? "" }, set: { rename(id, $0) })
-                )
-                .onSubmit { UsageTelemetry.action(usageScreen, .confirmSpeakerName) }
-                if let candidate = transcript.speakerNameSuggestions[id],
+                if editable {
+                  TextField(
+                    shown.speakerTitle(id),
+                    text: Binding(
+                      get: { transcript.speakerNames[id] ?? "" }, set: { rename(id, $0) })
+                  )
+                  .onSubmit { UsageTelemetry.action(usageScreen, .confirmSpeakerName) }
+                } else {
+                  Text(shown.speakerTitle(id))
+                }
+                if editable, let candidate = transcript.speakerNameSuggestions[id],
                   (transcript.speakerNames[id] ?? "").isEmpty
                 {
                   Button(L10n.text("transcript.confirm-name", "\(candidate)")) {
@@ -32,6 +39,7 @@ struct TranscriptResultView: View {
                   }.font(
                     AppStyle.caption)
                 }
+                speakerExtras?(id)
               }
             }
           }.frame(maxHeight: DesignTokens.Layout.speakerNameMaximumHeight)
@@ -46,13 +54,14 @@ struct TranscriptResultView: View {
                 Text(
                   "\(FileTranscript.segmentTime(segment.start))–\(FileTranscript.segmentTime(segment.end))"
                     + (transcript.speakerRecognitionEnabled == false
-                      ? "" : " · \(transcript.speakerTitle(segment.speakerID))")
+                      ? "" : " · \(shown.speakerTitle(segment.speakerID))")
                     + (segment.channel.map {
                       $0 == "microphone"
                         ? L10n.text("transcript.microphone") : L10n.text("transcript.system-audio")
                     } ?? "")
                 )
                 .font(AppStyle.caption).foregroundStyle(.secondary)
+                .accessibilityIdentifier("transcript-segment-header-\(index)")
                 if let playFromTimestamp {
                   Button {
                     playFromTimestamp(segment.start)
@@ -71,7 +80,7 @@ struct TranscriptResultView: View {
               {
                 Menu(L10n.text("transcript.change-speaker")) {
                   ForEach(transcript.speakerIDs, id: \.self) { speaker in
-                    Button(transcript.speakerTitle(speaker)) {
+                    Button(shown.speakerTitle(speaker)) {
                       UsageTelemetry.action(usageScreen, .assignSpeaker)
                       assignSpeaker(index, speaker)
                     }

@@ -11,6 +11,7 @@ UI_PID=""
 UI_LOG_FILE=""
 UI_WAS_RUNNING=0
 UI_CLEANUP_HOOK=""
+UI_SEED_MODELS="${UI_SEED_MODELS:-0}"
 UI_EXTRA_ENV=()
 
 ui_fail() {
@@ -100,6 +101,11 @@ ui_seed_history() {
     || ui_fail "Seeding the test history failed"
 }
 
+ui_seed_models() {
+  python3 "$(dirname "${BASH_SOURCE[0]}")/ui_seed_models.py" \
+    "$HOME/Library/Application Support/Dict Local AI/Models" "$UI_DATA" || ui_fail "Seeding the test models failed"
+}
+
 ui_stop_test_app() {
   [[ -n "$UI_PID" ]] || return 0
   if kill -0 "$UI_PID" 2>/dev/null; then
@@ -152,6 +158,7 @@ ui_start() {
   ui_quit_regular_app
   ui_make_fixture
   ui_seed_history
+  if [[ "$UI_SEED_MODELS" == 1 ]]; then ui_seed_models; fi
   touch "$UI_ROOT/launched"
   local extra=()
   local pair

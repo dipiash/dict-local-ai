@@ -36,10 +36,14 @@ final class MeetingSession: ObservableObject {
   private var observers: [NSObjectProtocol] = []
   private var subscriptions = Set<AnyCancellable>()
 
+  private let matchSaved: @Sendable (UUID) -> Void
+
   init(
     recognizer: any MeetingRecognizing, preferences: Preferences, workflow: MeetingWorkflow,
-    makeCapture: @escaping () -> any MeetingCapturing, ready: @escaping () -> Bool
+    makeCapture: @escaping () -> any MeetingCapturing, ready: @escaping () -> Bool,
+    matchSaved: @escaping @Sendable (UUID) -> Void = { _ in }
   ) {
+    self.matchSaved = matchSaved
     self.workflow = workflow
     self.makeCapture = makeCapture
     self.ready = ready
@@ -279,6 +283,9 @@ final class MeetingSession: ObservableObject {
       "segments=\(transcript?.segments.count ?? 0) audio=\(audioOutcome) silent_at_stop_seconds=\(silence.withLock { $0.ongoingSilenceSeconds })"
     )
     workflow.finalize(&transcript, elapsed: elapsed, reason: reason)
+    if reason.isComplete, audioOutcome == "kept", let selectedMeeting {
+      matchSaved(selectedMeeting)
+    }
     if selectedMeeting != nil && saveError.isEmpty { unsaved = false }
     workflow.release()
     state = .idle

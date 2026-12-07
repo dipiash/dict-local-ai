@@ -582,6 +582,9 @@ enum ApplicationMenus {
     if let command = VoiceSampleAnalysisArguments.parse(Array(CommandLine.arguments.dropFirst())) {
       VoiceSampleAnalysisRunner.start(command)
     }
+    if let command = ReidentifyHistoryArguments.parse(Array(CommandLine.arguments.dropFirst())) {
+      ReidentifyHistoryRunner.start(command)
+    }
     if CommandLine.arguments.contains("--check-localization") {
       LocalizationCheck.printResult()
       return

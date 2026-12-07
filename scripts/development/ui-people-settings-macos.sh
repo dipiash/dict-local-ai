@@ -91,6 +91,28 @@ APPLESCRIPT
 [[ ! -e "$PEOPLE" ]] || ui_fail "The People folder exists before the first profile"
 echo "PASS: People opens empty and creates nothing"
 
+auto_name_stored() {
+  local want=$1 got waited=0
+  while ((waited < 50)); do
+    got=$(/usr/bin/python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("nameSpeakersAutomatically", False))' "$UI_DATA/preferences.json" 2>/dev/null || echo missing)
+    [[ "$got" == "$want" ]] && return 0
+    sleep 0.1; waited=$((waited + 1))
+  done
+  ui_fail "nameSpeakersAutomatically is $got, expected $want"
+}
+ui_osascript <<'APPLESCRIPT'
+set t to my waitById("people-auto-name", 10)
+if t is missing value then error "The auto naming switch is missing"
+if (my attrOf(t, "AXValue")) is not in {"0", "false"} then error "Auto naming is on by default"
+tell application "System Events" to click t
+APPLESCRIPT
+auto_name_stored True
+ui_osascript <<'APPLESCRIPT'
+tell application "System Events" to click (my waitById("people-auto-name", 5))
+APPLESCRIPT
+auto_name_stored False
+echo "PASS: auto naming is off by default and the switch is stored"
+
 ui_osascript <<'APPLESCRIPT'
 my requireFront()
 my typeInto("people-new-name", "Anna")

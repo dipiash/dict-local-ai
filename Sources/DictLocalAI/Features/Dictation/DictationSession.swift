@@ -62,12 +62,16 @@ final class DictationSession: ObservableObject {
   private var holdMode = HoldRecordingMode()
   private var lastWindowUpdate = 0.0
 
+  private let matchSaved: @Sendable (UUID) -> Void
+
   init(
     preferences: Preferences, hotkeys: Hotkeys, recognizer: any DictationRecognizing,
     makeAudio: @escaping (@escaping @MainActor @Sendable () -> Void) -> any DictationCapturing,
     workflow: DictationWorkflow, historySaved: @escaping @MainActor () -> Void,
-    historySaveFailed: @escaping @MainActor (Error) -> Void
+    historySaveFailed: @escaping @MainActor (Error) -> Void,
+    matchSaved: @escaping @Sendable (UUID) -> Void = { _ in }
   ) {
+    self.matchSaved = matchSaved
     self.preferences = preferences
     self.workflow = workflow
     self.makeAudio = makeAudio
@@ -374,8 +378,9 @@ final class DictationSession: ObservableObject {
         case .success:
           self.latestRecordedAudio = HistoryAudioFile.save(
             samples,
-            onStored: { [workflow = self.workflow] name in
+            onStored: { [workflow = self.workflow, matchSaved = self.matchSaved] name in
               try workflow.linkAudio(name, to: recordID)
+              matchSaved(recordID)
             },
             onOpened: { [workflow = self.workflow] name in
               try workflow.markAudioInProgress(name, for: recordID)

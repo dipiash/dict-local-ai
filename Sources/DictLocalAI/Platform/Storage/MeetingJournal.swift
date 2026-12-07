@@ -191,5 +191,7 @@ final class MeetingJournal: MeetingJournalPort, Sendable {
 }
 
 extension Notification.Name {
+  static let speakerSuggestionsDidChange = Notification.Name(
+    "app.dictlocalai.speakerSuggestions.changed")
   static let recordingStoreDidChange = Notification.Name("app.dictlocalai.recordings.changed")
 }

@@ -29,13 +29,17 @@ final class FileTranscriptionSession: ObservableObject {
   private let ready: () -> Bool
   private let speakerModelsReady: () -> Bool
 
+  private let matchSaved: @Sendable (UUID) -> Void
+
   init(
     recognizer: any FileRecognizing, workflow: FileTranscriptionWorkflow, preferences: Preferences,
     historySaved: @escaping @MainActor () -> Void,
     historySaveFailed: @escaping @MainActor (Error) -> Void,
     inspectDuration: @escaping @Sendable (URL) async throws -> Double,
-    ready: @escaping () -> Bool, speakerModelsReady: @escaping () -> Bool
+    ready: @escaping () -> Bool, speakerModelsReady: @escaping () -> Bool,
+    matchSaved: @escaping @Sendable (UUID) -> Void = { _ in }
   ) {
+    self.matchSaved = matchSaved
     self.recognizer = recognizer
     self.workflow = workflow
     self.inspectDuration = inspectDuration
@@ -164,8 +168,9 @@ final class FileTranscriptionSession: ObservableObject {
           HistoryAudioFile.copy(
             from: url, enabled: preferences.keepsAudio,
             limitSeconds: wasCancelled ? transcript?.processedUntil : nil,
-            onStored: { [workflow = workflow] name in
+            onStored: { [workflow = workflow, matchSaved] name in
               try workflow.linkAudio(name, to: recordID)
+              matchSaved(recordID)
             },
             onOpened: { [workflow = workflow] name in
               try workflow.markAudioInProgress(name, for: recordID)

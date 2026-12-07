@@ -135,6 +135,7 @@ struct SettingsSection<Content: View>: View {
 struct SettingsToggleRow: View {
   let title: String
   @Binding var isOn: Bool
+  var identifier: String?
 
   var body: some View {
     HStack(spacing: DesignTokens.Spacing.m) {
@@ -143,6 +144,7 @@ struct SettingsToggleRow: View {
       Toggle(title, isOn: $isOn)
         .labelsHidden()
         .toggleStyle(.switch)
+        .accessibilityIdentifier(identifier ?? "")
     }
   }
 }
