@@ -73,7 +73,7 @@ final class MeetingNemotronTrack {
       var active = 0
       for probability in chunk.probabilities {
         peak = max(peak, probability)
-        if probability > 0.5 { active += 1 }
+        if probability > NemotronSpeakerActivity.defaultThreshold { active += 1 }
       }
       let position = (origin ?? 0) + Double(begin) * 0.01
       observations.append(
@@ -84,14 +84,16 @@ final class MeetingNemotronTrack {
             "index": Double(chunkIndex), "frames": Double(chunk.frameCount),
             "speakerSlots": Double(chunk.numSpeakers),
             "activeSlotFrames": Double(active), "peakProbability": Double(peak),
-            "activityThreshold": 0.5, "latencySeconds": Self.config.latencySeconds,
+            "activityThreshold": Double(NemotronSpeakerActivity.defaultThreshold),
+            "latencySeconds": Self.config.latencySeconds,
           ],
           note: "channel=\(label)"))
       DiagnosticLog.shared.event(
         "nemotron3-meeting", "chunk",
         "track=\(label) index=\(chunkIndex) fromFrame=\(begin)"
           + " frames=\(chunk.frameCount) activeSlotFrames=\(active) peak=\(peak)"
-          + " preset=fast32 speakerSlots=\(chunk.numSpeakers) threshold=0.5")
+          + " preset=fast32 speakerSlots=\(chunk.numSpeakers) threshold=\(NemotronSpeakerActivity.defaultThreshold)"
+      )
       chunkIndex += 1
     }
   }

@@ -6,8 +6,8 @@ import Foundation
 final class NemotronFileDiarizer {
   static let method = "nemotron3-fast128"
   static let preset = Nemotron3Config.fast128
-  static let threshold: Float = 0.5
-  static let minimumTurnSeconds: Float = 0.12
+  static let threshold = NemotronSpeakerActivity.defaultThreshold
+  static let minimumTurnSeconds = Float(NemotronSpeakerActivity.defaultMinimumTurnSeconds)
   private let models: Nemotron3Models
 
   init(models: Nemotron3Models) { self.models = models }
@@ -97,15 +97,9 @@ final class NemotronFileDiarizer {
     }
     if session.cancelled { throw CancellationError() }
     consume(try diarizer.finishStream())
-    let turns = Nemotron3Diarizer.segments(
-      probabilities: output, frameCount: frameCursor,
-      numSpeakers: config.numSpeakers,
-      threshold: Self.threshold, minDurationSeconds: Self.minimumTurnSeconds
-    ).map { segment in
-      SpeakerTurn(
-        id: "S\(segment.speakerIndex + 1)",
-        start: Double(segment.startSeconds), end: Double(segment.endSeconds))
-    }
+    let turns = try NemotronSpeakerActivity.turns(
+      probabilities: output, frames: frameCursor, speakerSlots: config.numSpeakers,
+      threshold: Self.threshold, minimumTurnSeconds: Double(Self.minimumTurnSeconds))
     let seconds = ProcessInfo.processInfo.systemUptime - startWall
     DiagnosticLog.shared.event(
       "nemotron3", "run_complete",
