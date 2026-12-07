@@ -8,6 +8,8 @@ final class MeetingJournal: MeetingJournalPort, Sendable {
   private static let writer = DispatchQueue(label: "dict.meeting.journal", qos: .utility)
   private let folder: URL
   private let selected = Mutex<UUID?>(nil)
+  private let nameBases = Mutex<[UUID: [String: String]]>([:])
+  private let layoutBases = Mutex<[UUID: String]>([:])
   private let errorHandler = Mutex<@MainActor @Sendable (Error) -> Void>({ _ in })
 
   init(directory: URL = MeetingJournal.directory) { folder = directory }
@@ -32,6 +34,8 @@ final class MeetingJournal: MeetingJournalPort, Sendable {
   @discardableResult func begin(_ transcript: FileTranscript) -> UUID {
     let id = UUID()
     selected.withLock { $0 = id }
+    nameBases.withLock { $0[id] = transcript.speakerNames }
+    layoutBases.withLock { $0[id] = nil }
     DiagnosticLog.shared.event("history-meeting", "begin_queued", "id=\(id.uuidString.prefix(8))")
     Self.writer.async {
       do {
@@ -45,11 +49,16 @@ final class MeetingJournal: MeetingJournalPort, Sendable {
 
   func resumeRecord(_ id: UUID, with transcript: FileTranscript) {
     selected.withLock { $0 = id }
+    nameBases.withLock { $0[id] = transcript.speakerNames }
+    layoutBases.withLock { $0[id] = nil }
     DiagnosticLog.shared.event(
       "meeting", "autosave_resumed",
       "record=\(id.uuidString.prefix(8)) segments=\(transcript.segments.count)")
     Self.writer.async {
-      do { try Self.database(in: self.folder).replace(id, transcript: transcript) } catch {
+      do {
+        try Self.database(in: self.folder).replace(
+          id, transcript: transcript, baseSpeakerNames: transcript.speakerNames)
+      } catch {
         self.fail(error)
       }
     }
@@ -71,7 +80,7 @@ final class MeetingJournal: MeetingJournalPort, Sendable {
         let store = try Self.database(in: self.folder)
         guard var transcript = try store.load(id) else { return }
         transcript.segments = segments
-        try store.replace(id, transcript: transcript)
+        try store.replace(id, transcript: transcript, baseSpeakerNames: transcript.speakerNames)
       } catch { self.fail(error) }
     }
   }
@@ -88,7 +97,11 @@ final class MeetingJournal: MeetingJournalPort, Sendable {
       "id=\(id.uuidString.prefix(8)) duration=\(Int(duration)) complete=\(complete)")
     Self.writer.async {
       do {
-        try Self.database(in: self.folder).finish(id, duration: duration, complete: complete)
+        let store = try Self.database(in: self.folder)
+        try store.finish(id, duration: duration, complete: complete)
+        if let layout = try store.layoutHash(for: id) {
+          self.layoutBases.withLock { $0[id] = layout }
+        }
         DispatchQueue.main.async {
           NotificationCenter.default.post(name: .recordingStoreDidChange, object: nil)
         }
@@ -127,13 +140,21 @@ final class MeetingJournal: MeetingJournalPort, Sendable {
     try store.prune(retentionDays: retentionDays, now: now)
     return try store.list(category: .meeting).compactMap { summary in
       guard let transcript = try store.load(summary.id) else { return nil }
+      remember(summary.id, transcript)
       return SavedMeeting(id: summary.id, transcript: transcript, date: summary.createdAt)
     }
   }
 
   func read(_ id: UUID) throws -> FileTranscript? {
     flush()
-    return try Self.database(in: folder).load(id)
+    guard let transcript = try Self.database(in: folder).load(id) else { return nil }
+    remember(id, transcript)
+    return transcript
+  }
+
+  private func remember(_ id: UUID, _ transcript: FileTranscript) {
+    nameBases.withLock { $0[id] = transcript.speakerNames }
+    layoutBases.withLock { $0[id] = SpeakerLayout.hash(of: transcript.segments) }
   }
 
   @discardableResult
@@ -141,15 +162,26 @@ final class MeetingJournal: MeetingJournalPort, Sendable {
     flush()
     let store = try Self.database(in: folder)
     if let id {
-      try store.replace(id, transcript: transcript)
+      guard let base = nameBases.withLock({ $0[id] }) else {
+        throw RecordingStorageError(message: "No snapshot of the meeting: \(id)", kind: .conflict)
+      }
+      try store.replace(
+        id, transcript: transcript, baseSpeakerNames: base,
+        baseLayoutHash: layoutBases.withLock { $0[id] })
+      remember(id, transcript)
       return id
     }
-    return try store.create(transcript, category: .meeting, date: transcript.startedAt ?? Date())
+    let created = try store.create(
+      transcript, category: .meeting, date: transcript.startedAt ?? Date())
+    remember(created, transcript)
+    return created
   }
 
   func delete(_ id: UUID) throws {
     flush()
     try Self.database(in: folder).delete(id)
+    nameBases.withLock { $0[id] = nil }
+    layoutBases.withLock { $0[id] = nil }
   }
 
   func deleteAll() throws {
