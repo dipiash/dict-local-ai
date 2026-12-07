@@ -161,15 +161,15 @@ final class ProcessKillTests: IsolatedTestCase {
   private func waitUntilTheAudioFileStopsGrowing(
     in folder: URL, quiet: TimeInterval = 1.5, limit: TimeInterval = 60
   ) {
-    func size() -> Int {
+    func size() -> Int? {
       for directory in [folder, HistoryAudioFile.directory(in: folder)] {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         guard let name = files.first(where: { $0.hasSuffix(".m4a") }) else { continue }
         let attributes = try? FileManager.default.attributesOfItem(
           atPath: directory.appendingPathComponent(name).path)
-        return (attributes?[.size] as? Int) ?? 0
+        return attributes?[.size] as? Int
       }
-      return 0
+      return nil
     }
     let deadline = Date().addingTimeInterval(limit)
     var last = size()
@@ -180,11 +180,11 @@ final class ProcessKillTests: IsolatedTestCase {
       if now != last {
         last = now
         since = Date()
-      } else if last > 0, Date().timeIntervalSince(since) >= quiet {
+      } else if last != nil, Date().timeIntervalSince(since) >= quiet {
         return
       }
     }
-    XCTFail("The audio file kept changing for \(Int(limit)) s")
+    XCTFail("The audio file did not appear or settle within \(Int(limit)) s")
   }
 
   private func runChildAndKill(
