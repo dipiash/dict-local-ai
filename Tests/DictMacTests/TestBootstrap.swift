@@ -7,22 +7,28 @@ nonisolated(unsafe) private var cleanupPath: String?
 
 enum TestBootstrap {
   static func canonical(_ url: URL) -> String {
-    resolve(url, followedLinks: 0).standardizedFileURL.path
-  }
-
-  private static func resolve(_ url: URL, followedLinks: Int) -> URL {
-    precondition(followedLinks < 40, "Test folder has a symlink loop")
-    let parent = url.deletingLastPathComponent()
-    guard parent.path != url.path, !parent.path.isEmpty else { return url }
-    let directory = resolve(parent, followedLinks: followedLinks)
-    let candidate = directory.appendingPathComponent(url.lastPathComponent)
-    guard
-      let target = try? FileManager.default.destinationOfSymbolicLink(atPath: candidate.path)
-    else { return candidate.standardizedFileURL }
-    // Resolve links even when their destinations do not exist on a clean test runner.
-    let base = URL(fileURLWithPath: directory.path, isDirectory: true)
-    let destination = URL(fileURLWithPath: target, relativeTo: base)
-    return resolve(destination.absoluteURL, followedLinks: followedLinks + 1)
+    var pending = url.path.split(separator: "/").map(String.init)
+    var resolved: [String] = []
+    var followedLinks = 0
+    while !pending.isEmpty {
+      let component = pending.removeFirst()
+      if component == "." { continue }
+      if component == ".." {
+        _ = resolved.popLast()
+        continue
+      }
+      let candidate = "/" + (resolved + [component]).joined(separator: "/")
+      // Resolve links even when their destinations do not exist on a clean test runner.
+      if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: candidate) {
+        followedLinks += 1
+        precondition(followedLinks < 40, "Test folder has a symlink loop")
+        if target.hasPrefix("/") { resolved.removeAll() }
+        pending.insert(contentsOf: target.split(separator: "/").map(String.init), at: 0)
+      } else {
+        resolved.append(component)
+      }
+    }
+    return "/" + resolved.joined(separator: "/")
   }
 
   static func problem(_ name: String, path: String?, live: URL) -> String? {
