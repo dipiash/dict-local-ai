@@ -49,6 +49,7 @@ struct WorkspaceView: View {
     case shortcuts
     case microphone
     case storage
+    case hooks
     case people
     case startup
 
@@ -60,6 +61,7 @@ struct WorkspaceView: View {
       case .shortcuts: L10n.text("settings.shortcuts")
       case .microphone: L10n.text("settings.microphone")
       case .storage: L10n.text("settings.storage")
+      case .hooks: L10n.text("settings.hooks")
       case .people: L10n.text("settings.people")
       case .startup: L10n.text("settings.startup")
       }
@@ -73,6 +75,7 @@ struct WorkspaceView: View {
       case .shortcuts: "shortcuts"
       case .microphone: "microphone"
       case .storage: "storage"
+      case .hooks: "hooks"
       case .people: "people"
       case .startup: "startup"
       }
@@ -86,6 +89,7 @@ struct WorkspaceView: View {
       case .shortcuts: "keyboard"
       case .microphone: "mic"
       case .storage: "externaldrive"
+      case .hooks: "terminal"
       case .people: "person.2"
       case .startup: "power"
       }
@@ -450,6 +454,7 @@ struct WorkspaceView: View {
         case .shortcuts: shortcutsSettings
         case .microphone: microphoneSettings
         case .storage: storageSettings
+        case .hooks: HooksView(preferences: preferences, hooks: controller.hooks)
         case .people:
           PeopleView(
             model: controller.people, sampleImport: controller.sampleImport,

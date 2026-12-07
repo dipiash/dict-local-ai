@@ -17,3 +17,7 @@ The `People/` directory is separate from transcript history. Voice embeddings us
 Names are suggested by default and do not enter exports unless accepted. Automatic naming is an explicit opt-in, not a guarantee of correct identity. Matching uses the configured cosine threshold and margin (0.60 and 0.05); these are decision scores, not probabilities. Manual assignments and rejections take priority. New records can be matched in the background; existing records are matched only on explicit re-identification. Changing the setting does not silently rewrite old names. Matching leaves the stored words and timestamps unchanged.
 
 Deleting a profile, revoking an enrollment sample or deleting all voice data removes associated stored vectors and links according to the selected operation. Earlier exports, History audio, APFS snapshots and backups may remain. Fingerprints, profile IDs and matching scores are excluded from diagnostic exports. See [ADR: local voice profiles](adr/0004-voice-profiles-privacy-and-storage.md).
+
+## Optional hooks
+
+Hooks are disabled initially. If enabled, configured programs receive text or transcript data on standard input. Writes are restricted to a temporary directory, and network access requires an explicit option for that hook. Programs may still read other files accessible to the current user. See [Hooks](hooks.md).

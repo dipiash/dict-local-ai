@@ -57,6 +57,15 @@ final class Preferences: ObservableObject {
     }
   }
 
+  @Published var hooksEnabled: Bool {
+    didSet {
+      storage.hooksEnabled = hooksEnabled
+      if oldValue != hooksEnabled {
+        UsageTelemetry.action(.settings, .toggleHooks, value: hooksEnabled)
+      }
+    }
+  }
+
   @Published var microphone: String {
     didSet {
       storage.microphone = microphone
@@ -88,6 +97,7 @@ final class Preferences: ObservableObject {
     saveAudio = storage.saveAudio
     restoreClipboard = storage.restoreClipboard
     microphone = storage.microphone
+    hooksEnabled = storage.hooksEnabled
     showLivePreview = storage.showLivePreview
     recordOwnVoice = storage.recordOwnVoice
     nameSpeakersAutomatically = storage.nameSpeakersAutomatically

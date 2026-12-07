@@ -221,6 +221,13 @@ extension FileTranscriptionWorkflow.Completion {
     }
   }
 
+  public var sendsFileHook: Bool {
+    switch self {
+    case .success, .warnings, .speechOnly: true
+    case .cancelled, .failed, .diarizationFailed: false
+    }
+  }
+
   public var diagnosticOutcome: String {
     switch self {
     case .success, .warnings, .speechOnly: "success"

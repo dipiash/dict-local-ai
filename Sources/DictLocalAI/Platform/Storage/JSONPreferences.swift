@@ -12,6 +12,7 @@ final class JSONPreferences: PreferencesStorage {
     var nameSpeakersAutomatically: Bool?
     var recordOwnVoice: Bool?
     var showLivePreview: Bool?
+    var hooksEnabled: Bool?
     var microphone: String?
     var hold: Shortcut?
     var toggle: Shortcut?
@@ -60,6 +61,11 @@ final class JSONPreferences: PreferencesStorage {
   var showLivePreview: Bool {
     get { values.showLivePreview ?? PreferenceDefaults.showLivePreview }
     set { update { $0.showLivePreview = newValue } }
+  }
+
+  var hooksEnabled: Bool {
+    get { values.hooksEnabled ?? PreferenceDefaults.hooksEnabled }
+    set { update { $0.hooksEnabled = newValue } }
   }
 
   var microphone: String {
