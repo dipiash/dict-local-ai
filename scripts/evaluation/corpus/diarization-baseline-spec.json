@@ -1,0 +1,911 @@
+{
+  "schema_version": 1,
+  "seed": 20261202,
+  "sample_rate": 16000,
+  "lead_seconds": 0.3,
+  "tail_seconds": 0.3,
+  "gap_seconds": [0.4, 1.2],
+  "overlap_seconds": [0.6, 1.4],
+  "profiles": {
+    "en_c1": {
+      "voice": "Samantha",
+      "rate": 175
+    },
+    "en_c2": {
+      "voice": "Daniel",
+      "rate": 175
+    },
+    "en_c3": {
+      "voice": "Kathy",
+      "rate": 175
+    },
+    "en_c4": {
+      "voice": "Fred",
+      "rate": 175
+    },
+    "en_c5": {
+      "voice": "Albert",
+      "rate": 175
+    },
+    "en_t1": {
+      "voice": "Karen",
+      "rate": 175
+    },
+    "en_t2": {
+      "voice": "Moira",
+      "rate": 175
+    },
+    "en_t3": {
+      "voice": "Tessa",
+      "rate": 175
+    },
+    "en_t4": {
+      "voice": "Rishi",
+      "rate": 175
+    },
+    "en_t5": {
+      "voice": "Ralph",
+      "rate": 175
+    },
+    "en_t6": {
+      "voice": "Junior",
+      "rate": 175
+    },
+    "ru_c1": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 30
+    },
+    "ru_c2": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 60
+    },
+    "ru_c3": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 33
+    },
+    "ru_t1": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 42
+    },
+    "ru_t2": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 72
+    },
+    "ru_t3": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 45
+    },
+    "ru_t4": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 55
+    }
+  },
+  "items": [
+    {
+      "id": "cal-short-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["qa", "short_reply"],
+      "layout": "sequential",
+      "source": "script-cal-short-en",
+      "turns": [
+        {
+          "speaker": "en_c1",
+          "text": "Are we ready for the release?"
+        },
+        {
+          "speaker": "en_c2",
+          "text": "Yes."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "Who signed off on the checklist?"
+        },
+        {
+          "speaker": "en_c2",
+          "text": "Anna."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "When does the new build go out?"
+        },
+        {
+          "speaker": "en_c2",
+          "text": "Tomorrow."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "Is anything still blocking us?"
+        },
+        {
+          "speaker": "en_c2",
+          "text": "Nothing."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "Should we tell the support team?"
+        },
+        {
+          "speaker": "en_c2",
+          "text": "Sure."
+        }
+      ],
+      "gap_seconds": [0.2, 0.6]
+    },
+    {
+      "id": "cal-short-ru",
+      "split": "cal",
+      "language": "ru",
+      "categories": ["qa", "short_reply"],
+      "layout": "sequential",
+      "source": "script-cal-short-ru",
+      "turns": [
+        {
+          "speaker": "ru_c1",
+          "text": "Мы готовы к выпуску?"
+        },
+        {
+          "speaker": "ru_c2",
+          "text": "Да."
+        },
+        {
+          "speaker": "ru_c1",
+          "text": "Кто подписал проверочный список?"
+        },
+        {
+          "speaker": "ru_c2",
+          "text": "Анна."
+        },
+        {
+          "speaker": "ru_c1",
+          "text": "Когда выйдет новая сборка?"
+        },
+        {
+          "speaker": "ru_c2",
+          "text": "Завтра."
+        },
+        {
+          "speaker": "ru_c1",
+          "text": "Что-нибудь ещё мешает?"
+        },
+        {
+          "speaker": "ru_c2",
+          "text": "Нет."
+        }
+      ],
+      "gap_seconds": [0.2, 0.6]
+    },
+    {
+      "id": "cal-three-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["multi_speaker"],
+      "layout": "sequential",
+      "source": "script-cal-three-en",
+      "turns": [
+        {
+          "speaker": "en_c1",
+          "text": "I looked at the support queue this morning and most tickets are about the login page."
+        },
+        {
+          "speaker": "en_c2",
+          "text": "That matches what I saw in the logs, where many users enter the wrong password twice."
+        },
+        {
+          "speaker": "en_c4",
+          "text": "Maybe the error message is too vague, so people do not know what to fix."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "Good point, we could show which field is wrong and keep the other one filled."
+        },
+        {
+          "speaker": "en_c2",
+          "text": "I can prepare a small change for that today if the design is simple."
+        },
+        {
+          "speaker": "en_c4",
+          "text": "The design is only one line of text, so it should be quick."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "Then let us test it with a few users on Friday."
+        }
+      ]
+    },
+    {
+      "id": "cal-single-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["single_speaker"],
+      "layout": "sequential",
+      "source": "script-cal-single-en",
+      "turns": [
+        {
+          "speaker": "en_c4",
+          "text": "Today I want to explain how the new import works from the first click to the final result."
+        },
+        {
+          "speaker": "en_c4",
+          "text": "The program reads the file in small parts, so even a very large recording does not fill the memory."
+        },
+        {
+          "speaker": "en_c4",
+          "text": "While it reads, it keeps a short list of what was already processed and saves it to disk."
+        },
+        {
+          "speaker": "en_c4",
+          "text": "If the power goes out, the next start continues from the last saved point instead of starting again."
+        },
+        {
+          "speaker": "en_c4",
+          "text": "At the end you get a clean text with time marks, and the original file stays untouched."
+        },
+        {
+          "speaker": "en_c4",
+          "text": "That is all for now, and I will answer questions after the demonstration."
+        }
+      ],
+      "gap_seconds": [0.5, 1.0]
+    },
+    {
+      "id": "cal-rapid-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["rapid_exchange"],
+      "layout": "sequential",
+      "source": "script-cal-rapid-en",
+      "turns": [
+        {
+          "speaker": "en_c1",
+          "text": "Did the backup finish last night?"
+        },
+        {
+          "speaker": "en_c3",
+          "text": "It finished before midnight without any errors."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "And the restore test?"
+        },
+        {
+          "speaker": "en_c3",
+          "text": "I ran it this morning and the data matched."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "Good, how long did it take?"
+        },
+        {
+          "speaker": "en_c3",
+          "text": "About twenty minutes for the whole database."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "That is faster than last month."
+        },
+        {
+          "speaker": "en_c3",
+          "text": "Yes, the new disks helped a lot."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "Then we can keep this schedule."
+        },
+        {
+          "speaker": "en_c3",
+          "text": "I agree, let us leave it as it is."
+        }
+      ],
+      "gap_seconds": [0.05, 0.25]
+    },
+    {
+      "id": "cal-interrupt-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["overlap"],
+      "layout": "overlap",
+      "source": "script-cal-interrupt-en",
+      "turns": [
+        {
+          "speaker": "en_c3",
+          "text": "I think the main reason for the delay was that the vendor sent the files too late and nobody noticed."
+        },
+        {
+          "speaker": "en_c5",
+          "text": "Wait, that is not what happened, the files arrived on time but the format was wrong."
+        },
+        {
+          "speaker": "en_c3",
+          "text": "Either way we lost two days, and the schedule for the next step depends on this work."
+        },
+        {
+          "speaker": "en_c5",
+          "text": "True, but we can recover one day if we skip the second review."
+        },
+        {
+          "speaker": "en_c3",
+          "text": "I would rather keep the review and move the launch by a day."
+        }
+      ],
+      "overlap_seconds": [0.2, 0.5]
+    },
+    {
+      "id": "cal-similar-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["similar_voices", "qa"],
+      "layout": "sequential",
+      "source": "script-cal-similar-en",
+      "turns": [
+        {
+          "speaker": "en_c1",
+          "text": "Which version of the report should I send to the client?"
+        },
+        {
+          "speaker": "en_c3",
+          "text": "Send the short one with the summary table and leave out the appendix."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "Do they also want the raw numbers from the survey?"
+        },
+        {
+          "speaker": "en_c3",
+          "text": "Only if they ask, and then we share the spreadsheet through the secure link."
+        },
+        {
+          "speaker": "en_c1",
+          "text": "Understood, I will mention that in the email."
+        },
+        {
+          "speaker": "en_c3",
+          "text": "Thanks, please copy me so I can follow the answer."
+        }
+      ]
+    },
+    {
+      "id": "cal-return-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["return", "multi_speaker"],
+      "layout": "sequential",
+      "source": "script-cal-return-en",
+      "turns": [
+        {
+          "speaker": "en_c2",
+          "text": "Let me start with a short update on the budget for the next quarter."
+        },
+        {
+          "speaker": "en_c4",
+          "text": "Before you continue, I need to explain why the cost of the storage grew so much this year. The old contract ended in spring, and the new provider charges for every request as well as for every gigabyte. We moved the archive in May, and the first bill showed that many small files cost more than we planned. I asked them for a discount, and they offered a lower price after the third month, but only if we sign for two years."
+        },
+        {
+          "speaker": "en_c2",
+          "text": "Thank you, that explains the number I saw, and I will add a note about the contract."
+        },
+        {
+          "speaker": "en_c5",
+          "text": "Can I ask whether the discount applies to the old archive as well?"
+        },
+        {
+          "speaker": "en_c4",
+          "text": "No, it applies only to new data, so the old archive stays at the current price."
+        },
+        {
+          "speaker": "en_c2",
+          "text": "Good to know, let us write that down and decide next week."
+        }
+      ],
+      "gap_seconds": [0.4, 1.2]
+    },
+    {
+      "id": "test-short-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["qa", "short_reply"],
+      "layout": "sequential",
+      "source": "script-test-short-en",
+      "turns": [
+        {
+          "speaker": "en_t1",
+          "text": "Did the invoice go to the right address?"
+        },
+        {
+          "speaker": "en_t4",
+          "text": "Correct."
+        },
+        {
+          "speaker": "en_t1",
+          "text": "Who checked the amount?"
+        },
+        {
+          "speaker": "en_t4",
+          "text": "Peter."
+        },
+        {
+          "speaker": "en_t1",
+          "text": "When will the payment arrive?"
+        },
+        {
+          "speaker": "en_t4",
+          "text": "Monday."
+        },
+        {
+          "speaker": "en_t1",
+          "text": "Do we need a signed copy?"
+        },
+        {
+          "speaker": "en_t4",
+          "text": "No."
+        },
+        {
+          "speaker": "en_t1",
+          "text": "Can I close the ticket now?"
+        },
+        {
+          "speaker": "en_t4",
+          "text": "Please."
+        }
+      ],
+      "gap_seconds": [0.2, 0.6]
+    },
+    {
+      "id": "test-short-ru",
+      "split": "test",
+      "language": "ru",
+      "categories": ["qa", "short_reply"],
+      "layout": "sequential",
+      "source": "script-test-short-ru",
+      "turns": [
+        {
+          "speaker": "ru_t1",
+          "text": "Счёт ушёл на правильный адрес?"
+        },
+        {
+          "speaker": "ru_t2",
+          "text": "Верно."
+        },
+        {
+          "speaker": "ru_t1",
+          "text": "Кто проверил сумму?"
+        },
+        {
+          "speaker": "ru_t2",
+          "text": "Пётр."
+        },
+        {
+          "speaker": "ru_t1",
+          "text": "Когда придёт оплата?"
+        },
+        {
+          "speaker": "ru_t2",
+          "text": "Утром."
+        },
+        {
+          "speaker": "ru_t1",
+          "text": "Нужна подписанная копия?"
+        },
+        {
+          "speaker": "ru_t2",
+          "text": "Не нужна."
+        }
+      ],
+      "gap_seconds": [0.2, 0.6]
+    },
+    {
+      "id": "test-three-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["multi_speaker"],
+      "layout": "sequential",
+      "source": "script-test-three-en",
+      "turns": [
+        {
+          "speaker": "en_t2",
+          "text": "The survey results came back yesterday, and about half of the people asked for a dark theme."
+        },
+        {
+          "speaker": "en_t5",
+          "text": "I am not surprised, because many of them work in the evening and the bright screen hurts their eyes."
+        },
+        {
+          "speaker": "en_t3",
+          "text": "We should also check the contrast, since some colors become hard to read on a dark background."
+        },
+        {
+          "speaker": "en_t2",
+          "text": "Right, I can ask the designer to prepare two sets of colors and compare them."
+        },
+        {
+          "speaker": "en_t5",
+          "text": "I will look at how much work it is to switch themes without restarting the program."
+        },
+        {
+          "speaker": "en_t3",
+          "text": "Please share the estimate in the team channel so we can plan the next sprint."
+        },
+        {
+          "speaker": "en_t2",
+          "text": "Sure, I will write it down after lunch."
+        }
+      ]
+    },
+    {
+      "id": "test-three-ru",
+      "split": "test",
+      "language": "ru",
+      "categories": ["multi_speaker"],
+      "layout": "sequential",
+      "source": "script-test-three-ru",
+      "turns": [
+        {
+          "speaker": "ru_t1",
+          "text": "Результаты опроса пришли вчера, и примерно половина людей попросила тёмную тему."
+        },
+        {
+          "speaker": "ru_t2",
+          "text": "Меня это не удивляет, потому что многие работают вечером, а яркий экран утомляет глаза."
+        },
+        {
+          "speaker": "ru_t4",
+          "text": "Нужно ещё проверить контраст, потому что некоторые цвета плохо читаются на тёмном фоне."
+        },
+        {
+          "speaker": "ru_t1",
+          "text": "Хорошо, я попрошу дизайнера подготовить два набора цветов и сравнить их."
+        },
+        {
+          "speaker": "ru_t2",
+          "text": "Я посмотрю, сколько работы нужно, чтобы менять тему без перезапуска программы."
+        },
+        {
+          "speaker": "ru_t4",
+          "text": "Пришлите оценку в общий чат, и мы запланируем следующий спринт."
+        }
+      ]
+    },
+    {
+      "id": "test-four-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["multi_speaker"],
+      "layout": "sequential",
+      "source": "script-test-four-en",
+      "turns": [
+        {
+          "speaker": "en_t1",
+          "text": "Let us begin with the plan for the open day, which is on the first Saturday of the month."
+        },
+        {
+          "speaker": "en_t4",
+          "text": "I can prepare the rooms, but I need to know how many visitors we expect."
+        },
+        {
+          "speaker": "en_t3",
+          "text": "Last year about two hundred people came, and this time we advertised more widely."
+        },
+        {
+          "speaker": "en_t6",
+          "text": "Then we should add a second tour guide, otherwise the groups will be too large."
+        },
+        {
+          "speaker": "en_t1",
+          "text": "Agreed, who can lead the second group?"
+        },
+        {
+          "speaker": "en_t3",
+          "text": "I can do it, as long as someone else welcomes the guests at the entrance."
+        },
+        {
+          "speaker": "en_t4",
+          "text": "I will take the entrance and also hand out the leaflets."
+        },
+        {
+          "speaker": "en_t6",
+          "text": "I will prepare the coffee and the snacks for the break in the middle."
+        },
+        {
+          "speaker": "en_t1",
+          "text": "Perfect, so the plan is clear and I will send the final schedule tonight."
+        },
+        {
+          "speaker": "en_t3",
+          "text": "Please include the map of the building, because last time people got lost."
+        },
+        {
+          "speaker": "en_t4",
+          "text": "And add the phone number of the front desk, just in case."
+        },
+        {
+          "speaker": "en_t1",
+          "text": "Done, thank you everyone."
+        }
+      ]
+    },
+    {
+      "id": "test-single-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["single_speaker"],
+      "layout": "sequential",
+      "source": "script-test-single-en",
+      "turns": [
+        {
+          "speaker": "en_t5",
+          "text": "In this short talk I will describe how we keep the team calendar clean and easy to read."
+        },
+        {
+          "speaker": "en_t5",
+          "text": "Every meeting has an owner, a clear goal, and a maximum length that everyone can see."
+        },
+        {
+          "speaker": "en_t5",
+          "text": "If a meeting has no goal after one week, the owner removes it and tells the group why."
+        },
+        {
+          "speaker": "en_t5",
+          "text": "We also keep one quiet afternoon every week, so people can focus on work that needs long attention."
+        },
+        {
+          "speaker": "en_t5",
+          "text": "After three months the number of meetings dropped by a third, and nobody complained about it."
+        },
+        {
+          "speaker": "en_t5",
+          "text": "I hope this idea is useful, and I am happy to share the template with anyone who asks."
+        }
+      ],
+      "gap_seconds": [0.5, 1.0]
+    },
+    {
+      "id": "test-single-ru",
+      "split": "test",
+      "language": "ru",
+      "categories": ["single_speaker"],
+      "layout": "sequential",
+      "source": "script-test-single-ru",
+      "turns": [
+        {
+          "speaker": "ru_t1",
+          "text": "В этом коротком выступлении я расскажу, как мы поддерживаем командный календарь в порядке."
+        },
+        {
+          "speaker": "ru_t1",
+          "text": "У каждой встречи есть владелец, понятная цель и максимальная длительность, которую видят все."
+        },
+        {
+          "speaker": "ru_t1",
+          "text": "Если через неделю у встречи нет цели, владелец убирает её и объясняет группе причину."
+        },
+        {
+          "speaker": "ru_t1",
+          "text": "Ещё мы оставляем один тихий день в неделю, чтобы люди могли заниматься задачами, которым нужно долгое внимание."
+        },
+        {
+          "speaker": "ru_t1",
+          "text": "Через три месяца число встреч уменьшилось на треть, и никто не жаловался."
+        }
+      ],
+      "gap_seconds": [0.5, 1.0]
+    },
+    {
+      "id": "test-rapid-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["rapid_exchange"],
+      "layout": "sequential",
+      "source": "script-test-rapid-en",
+      "turns": [
+        {
+          "speaker": "en_t2",
+          "text": "Did the delivery arrive this morning?"
+        },
+        {
+          "speaker": "en_t6",
+          "text": "It came right after nine, and the box was intact."
+        },
+        {
+          "speaker": "en_t2",
+          "text": "Did you count the items?"
+        },
+        {
+          "speaker": "en_t6",
+          "text": "I counted them twice and everything is there."
+        },
+        {
+          "speaker": "en_t2",
+          "text": "What about the spare cables?"
+        },
+        {
+          "speaker": "en_t6",
+          "text": "They were in a separate bag at the bottom."
+        },
+        {
+          "speaker": "en_t2",
+          "text": "Then we can start the setup today."
+        },
+        {
+          "speaker": "en_t6",
+          "text": "Yes, I already cleared the desk for it."
+        },
+        {
+          "speaker": "en_t2",
+          "text": "Great, I will bring the manual after lunch."
+        },
+        {
+          "speaker": "en_t6",
+          "text": "Thanks, that will save me some time."
+        }
+      ],
+      "gap_seconds": [0.05, 0.25]
+    },
+    {
+      "id": "test-interrupt-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["overlap"],
+      "layout": "overlap",
+      "source": "script-test-interrupt-en",
+      "turns": [
+        {
+          "speaker": "en_t3",
+          "text": "I believe we should postpone the announcement until the lawyers finish reading the new contract."
+        },
+        {
+          "speaker": "en_t5",
+          "text": "But the customers are already asking about it, and silence makes people suspicious."
+        },
+        {
+          "speaker": "en_t3",
+          "text": "Then we can say that the work is in progress and the details will follow next week."
+        },
+        {
+          "speaker": "en_t5",
+          "text": "That sounds reasonable, as long as we do not promise a date that we cannot keep."
+        },
+        {
+          "speaker": "en_t3",
+          "text": "Exactly, a vague date is better than a wrong one."
+        }
+      ],
+      "overlap_seconds": [0.2, 0.5]
+    },
+    {
+      "id": "test-overlap-long-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["overlap"],
+      "layout": "overlap",
+      "source": "script-test-overlap-long-en",
+      "turns": [
+        {
+          "speaker": "en_t1",
+          "text": "The main problem with the old process is that every request waits in one long line and nobody knows who is next."
+        },
+        {
+          "speaker": "en_t6",
+          "text": "I disagree, the real problem is that the requests arrive without the information that we need to start."
+        },
+        {
+          "speaker": "en_t1",
+          "text": "Both are true, and a simple form with required fields would fix the second problem quickly."
+        },
+        {
+          "speaker": "en_t6",
+          "text": "Yes, and a visible board would fix the first one, because everybody could see the order."
+        }
+      ],
+      "overlap_seconds": [1.0, 2.0]
+    },
+    {
+      "id": "test-similar-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["similar_voices", "qa"],
+      "layout": "sequential",
+      "source": "script-test-similar-en",
+      "turns": [
+        {
+          "speaker": "en_t1",
+          "text": "Do you know where the printer instructions are stored?"
+        },
+        {
+          "speaker": "en_t2",
+          "text": "They are in the shared folder under the office tools, next to the network settings."
+        },
+        {
+          "speaker": "en_t1",
+          "text": "Is the guest password written there as well?"
+        },
+        {
+          "speaker": "en_t2",
+          "text": "No, for that you have to ask the front desk, because it changes every week."
+        },
+        {
+          "speaker": "en_t1",
+          "text": "Okay, I will go there after the meeting."
+        },
+        {
+          "speaker": "en_t2",
+          "text": "Take a pen with you, they sometimes write it on paper."
+        }
+      ]
+    },
+    {
+      "id": "test-similar-ru",
+      "split": "test",
+      "language": "ru",
+      "categories": ["similar_voices", "qa"],
+      "layout": "sequential",
+      "source": "script-test-similar-ru",
+      "turns": [
+        {
+          "speaker": "ru_t1",
+          "text": "Ты знаешь, где лежат инструкции для принтера?"
+        },
+        {
+          "speaker": "ru_t3",
+          "text": "Они в общей папке, в разделе офисных инструментов, рядом с настройками сети."
+        },
+        {
+          "speaker": "ru_t1",
+          "text": "А гостевой пароль там тоже записан?"
+        },
+        {
+          "speaker": "ru_t3",
+          "text": "Нет, его нужно спросить на стойке, потому что он меняется каждую неделю."
+        },
+        {
+          "speaker": "ru_t1",
+          "text": "Хорошо, я зайду туда после совещания."
+        },
+        {
+          "speaker": "ru_t3",
+          "text": "Возьми ручку, иногда пароль пишут на бумаге."
+        }
+      ]
+    },
+    {
+      "id": "test-return-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["return", "multi_speaker"],
+      "layout": "sequential",
+      "source": "script-test-return-en",
+      "turns": [
+        {
+          "speaker": "en_t3",
+          "text": "I will begin with a short summary of the customer feedback from the last month."
+        },
+        {
+          "speaker": "en_t4",
+          "text": "Before that, let me explain how the new support process works, because several people asked about it. When a customer writes to us, the message goes to a shared inbox, and the first person who is free takes it. If the question needs a developer, we create a ticket and write the ticket number in the answer, so the customer can follow the progress. After two days without a reply, the system sends a reminder to the owner of the ticket."
+        },
+        {
+          "speaker": "en_t3",
+          "text": "Thank you, that helps, and it matches the feedback that I wanted to mention."
+        },
+        {
+          "speaker": "en_t6",
+          "text": "May I add that the reminder should also go to the team lead?"
+        },
+        {
+          "speaker": "en_t4",
+          "text": "That is a fair suggestion, and I can change the setting this week."
+        },
+        {
+          "speaker": "en_t3",
+          "text": "Good, then I will continue with the numbers after the break."
+        }
+      ]
+    }
+  ]
+}

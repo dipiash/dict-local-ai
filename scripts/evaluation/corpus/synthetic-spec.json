@@ -1,0 +1,631 @@
+{
+  "schema_version": 1,
+  "seed": 20261129,
+  "sample_rate": 16000,
+  "lead_seconds": 0.3,
+  "tail_seconds": 0.3,
+  "gap_seconds": [0.4, 1.2],
+  "overlap_seconds": [0.6, 1.4],
+  "profiles": {
+    "en_cal_a": {
+      "voice": "Samantha",
+      "rate": 175
+    },
+    "en_cal_b": {
+      "voice": "Daniel",
+      "rate": 175
+    },
+    "en_cal_c": {
+      "voice": "Kathy",
+      "rate": 175
+    },
+    "en_test_a": {
+      "voice": "Karen",
+      "rate": 175
+    },
+    "en_test_b": {
+      "voice": "Moira",
+      "rate": 175
+    },
+    "en_test_c": {
+      "voice": "Tessa",
+      "rate": 175
+    },
+    "ru_cal_a": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 30
+    },
+    "ru_cal_b": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 60
+    },
+    "ru_cal_c": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 33
+    },
+    "ru_test_a": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 42
+    },
+    "ru_test_b": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 72
+    },
+    "ru_test_c": {
+      "voice": "Milena",
+      "rate": 170,
+      "pbas": 45
+    }
+  },
+  "items": [
+    {
+      "id": "cal-tech-ru",
+      "split": "cal",
+      "language": "ru",
+      "categories": ["technical"],
+      "layout": "sequential",
+      "source": "script-cal-tech-ru",
+      "turns": [
+        {
+          "speaker": "ru_cal_a",
+          "text": "Мы перенесли базу данных на новый сервер и проверили резервные копии."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "Разработчик отправил коммит в репозиторий, а затем запустил автоматические тесты."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "Очередь сообщений переполнилась, поэтому сервис ответил с большой задержкой."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "После отката релиза ошибка в журнале исчезла."
+        }
+      ]
+    },
+    {
+      "id": "cal-tech-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["technical"],
+      "layout": "sequential",
+      "source": "script-cal-tech-en",
+      "turns": [
+        {
+          "speaker": "en_cal_a",
+          "text": "The pull request fixes a race condition in the Redis cache."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "We deployed the new Kubernetes cluster and checked the PostgreSQL replication lag."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "The latency regression comes from a slow database index."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "Please review the commit before we merge the branch."
+        }
+      ]
+    },
+    {
+      "id": "cal-qa-ru",
+      "split": "cal",
+      "language": "ru",
+      "categories": ["qa"],
+      "layout": "sequential",
+      "source": "script-cal-qa-ru",
+      "turns": [
+        {
+          "speaker": "ru_cal_a",
+          "text": "Когда мы выпускаем новую версию приложения?"
+        },
+        {
+          "speaker": "ru_cal_b",
+          "text": "Релиз запланирован на четверг, если тесты пройдут без ошибок."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "Кто проверяет документацию перед выпуском?"
+        },
+        {
+          "speaker": "ru_cal_b",
+          "text": "Документацию проверяет Анна, а настройки сборки смотрит Михаил."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "Нужна ли отдельная проверка на старых компьютерах?"
+        },
+        {
+          "speaker": "ru_cal_b",
+          "text": "Да, мы проверим установку и запуск на разных версиях системы."
+        }
+      ]
+    },
+    {
+      "id": "cal-qa-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["qa", "technical"],
+      "layout": "sequential",
+      "source": "script-cal-qa-en",
+      "turns": [
+        {
+          "speaker": "en_cal_a",
+          "text": "Which database version are we running in production?"
+        },
+        {
+          "speaker": "en_cal_b",
+          "text": "We run the latest PostgreSQL with several read replicas."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "Did the migration finish without any errors?"
+        },
+        {
+          "speaker": "en_cal_b",
+          "text": "Yes, the migration finished and the monitoring dashboard looks normal."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "Who will update the deployment pipeline?"
+        },
+        {
+          "speaker": "en_cal_b",
+          "text": "Peter will update the pipeline after the code review."
+        }
+      ]
+    },
+    {
+      "id": "cal-similar-ru",
+      "split": "cal",
+      "language": "ru",
+      "categories": ["qa", "similar_voices"],
+      "layout": "sequential",
+      "source": "script-cal-similar-ru",
+      "turns": [
+        {
+          "speaker": "ru_cal_a",
+          "text": "Сегодня нужно закончить отчёт по тестированию."
+        },
+        {
+          "speaker": "ru_cal_c",
+          "text": "Я уже собрал все результаты и отправил их в общую папку."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "Хорошо, тогда я проверю таблицы и напишу выводы."
+        },
+        {
+          "speaker": "ru_cal_c",
+          "text": "После этого можно назначить встречу с командой."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "Давай назначим её на завтра утром."
+        },
+        {
+          "speaker": "ru_cal_c",
+          "text": "Согласен, я отправлю приглашение сегодня вечером."
+        }
+      ]
+    },
+    {
+      "id": "cal-similar-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["qa", "similar_voices"],
+      "layout": "sequential",
+      "source": "script-cal-similar-en",
+      "turns": [
+        {
+          "speaker": "en_cal_a",
+          "text": "I finished the report about the new microphone tests."
+        },
+        {
+          "speaker": "en_cal_c",
+          "text": "Great, I collected the audio files and uploaded them to the shared folder."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "Then I will check the results and write a short summary."
+        },
+        {
+          "speaker": "en_cal_c",
+          "text": "After that we can schedule a meeting with the whole team."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "Let us plan it for tomorrow morning."
+        },
+        {
+          "speaker": "en_cal_c",
+          "text": "Agreed, I will send the invitation this evening."
+        }
+      ]
+    },
+    {
+      "id": "cal-overlap-ru",
+      "split": "cal",
+      "language": "ru",
+      "categories": ["overlap"],
+      "layout": "overlap",
+      "source": "script-cal-overlap-ru",
+      "turns": [
+        {
+          "speaker": "ru_cal_a",
+          "text": "Мне кажется, что нужно сначала обновить документацию проекта."
+        },
+        {
+          "speaker": "ru_cal_b",
+          "text": "Подождите, сначала надо исправить ошибку в установщике."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "Согласна, но документация поможет пользователям уже сегодня."
+        },
+        {
+          "speaker": "ru_cal_b",
+          "text": "Тогда сделаем обе задачи параллельно."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "Отлично, я начну прямо сейчас."
+        }
+      ]
+    },
+    {
+      "id": "cal-overlap-en",
+      "split": "cal",
+      "language": "en",
+      "categories": ["overlap"],
+      "layout": "overlap",
+      "source": "script-cal-overlap-en",
+      "turns": [
+        {
+          "speaker": "en_cal_a",
+          "text": "I think we should update the documentation first."
+        },
+        {
+          "speaker": "en_cal_b",
+          "text": "Wait, we need to fix the bug in the installer before that."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "That is true, but the documentation helps users today."
+        },
+        {
+          "speaker": "en_cal_b",
+          "text": "Then we can work on both tasks in parallel."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "Perfect, I will start right now."
+        }
+      ]
+    },
+    {
+      "id": "cal-mixed-qa",
+      "split": "cal",
+      "language": "mixed",
+      "categories": ["qa"],
+      "layout": "sequential",
+      "source": "script-cal-mixed-qa",
+      "turns": [
+        {
+          "speaker": "ru_cal_a",
+          "text": "Добрый день, начнём обсуждение плана работ на неделю."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "Sure, I have prepared the status of the backend tasks."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "Расскажите, какие задачи уже закончены."
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "The authentication service and the audio export are both finished."
+        },
+        {
+          "speaker": "ru_cal_a",
+          "text": "Хорошо, а что осталось сделать до пятницы?"
+        },
+        {
+          "speaker": "en_cal_a",
+          "text": "We still need to test the installer on a clean computer."
+        }
+      ]
+    },
+    {
+      "id": "test-tech-ru",
+      "split": "test",
+      "language": "ru",
+      "categories": ["technical"],
+      "layout": "sequential",
+      "source": "script-test-tech-ru",
+      "turns": [
+        {
+          "speaker": "ru_test_a",
+          "text": "Администратор обновил операционную систему и перезагрузил сервер ночью."
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "Сборка проекта заняла много времени, потому что кеш был пустой."
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "Мы добавили мониторинг памяти, чтобы заранее видеть утечки."
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "Откат изменений занял меньше минуты."
+        }
+      ]
+    },
+    {
+      "id": "test-tech-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["technical"],
+      "layout": "sequential",
+      "source": "script-test-tech-en",
+      "turns": [
+        {
+          "speaker": "en_test_a",
+          "text": "The compiler warns about an unused variable in the audio module."
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "We enabled the feature flag and watched the error rate in Grafana."
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "The cache invalidation bug appears only under heavy load."
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "Please merge the branch after the unit tests pass."
+        }
+      ]
+    },
+    {
+      "id": "test-qa-ru",
+      "split": "test",
+      "language": "ru",
+      "categories": ["qa"],
+      "layout": "sequential",
+      "source": "script-test-qa-ru",
+      "turns": [
+        {
+          "speaker": "ru_test_a",
+          "text": "Сколько времени займёт перенос данных?"
+        },
+        {
+          "speaker": "ru_test_b",
+          "text": "Перенос займёт около часа, если сеть будет работать стабильно."
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "Что будет, если процесс остановится посередине?"
+        },
+        {
+          "speaker": "ru_test_b",
+          "text": "Скрипт продолжит работу с последней сохранённой точки."
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "Нужно ли предупреждать пользователей заранее?"
+        },
+        {
+          "speaker": "ru_test_b",
+          "text": "Да, мы отправим письмо за день до начала работ."
+        }
+      ]
+    },
+    {
+      "id": "test-qa-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["qa"],
+      "layout": "sequential",
+      "source": "script-test-qa-en",
+      "turns": [
+        {
+          "speaker": "en_test_a",
+          "text": "How long does the data export take?"
+        },
+        {
+          "speaker": "en_test_b",
+          "text": "The export takes a few minutes for a long recording."
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "What happens if the application closes during the export?"
+        },
+        {
+          "speaker": "en_test_b",
+          "text": "The next launch resumes the export from the saved checkpoint."
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "Do we need to notify the users about this change?"
+        },
+        {
+          "speaker": "en_test_b",
+          "text": "Yes, we will publish the release notes tomorrow."
+        }
+      ]
+    },
+    {
+      "id": "test-similar-ru",
+      "split": "test",
+      "language": "ru",
+      "categories": ["qa", "similar_voices"],
+      "layout": "sequential",
+      "source": "script-test-similar-ru",
+      "turns": [
+        {
+          "speaker": "ru_test_a",
+          "text": "Вчера я слушала запись встречи и нашла несколько неточностей."
+        },
+        {
+          "speaker": "ru_test_c",
+          "text": "Какие именно слова распознались неправильно?"
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "В основном названия программ и несколько имён."
+        },
+        {
+          "speaker": "ru_test_c",
+          "text": "Тогда добавим их в словарь и проверим снова."
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "Хорошая идея, я подготовлю список слов."
+        },
+        {
+          "speaker": "ru_test_c",
+          "text": "Отлично, жду его к обеду."
+        }
+      ]
+    },
+    {
+      "id": "test-similar-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["qa", "similar_voices"],
+      "layout": "sequential",
+      "source": "script-test-similar-en",
+      "turns": [
+        {
+          "speaker": "en_test_a",
+          "text": "Yesterday I listened to the meeting recording and found several mistakes."
+        },
+        {
+          "speaker": "en_test_c",
+          "text": "Which words did the application recognize incorrectly?"
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "Mostly product names and a few people names."
+        },
+        {
+          "speaker": "en_test_c",
+          "text": "Then let us add them to the dictionary and test again."
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "Good idea, I will prepare the word list."
+        },
+        {
+          "speaker": "en_test_c",
+          "text": "Excellent, I need it before lunch."
+        }
+      ]
+    },
+    {
+      "id": "test-overlap-ru",
+      "split": "test",
+      "language": "ru",
+      "categories": ["overlap"],
+      "layout": "overlap",
+      "source": "script-test-overlap-ru",
+      "turns": [
+        {
+          "speaker": "ru_test_a",
+          "text": "Предлагаю перенести встречу на следующую неделю."
+        },
+        {
+          "speaker": "ru_test_b",
+          "text": "Нет, у нас осталось только свободное утро."
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "Тогда давайте сократим повестку до главных вопросов."
+        },
+        {
+          "speaker": "ru_test_b",
+          "text": "Это разумно, я подготовлю короткие заметки."
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "Спасибо, увидимся завтра."
+        }
+      ]
+    },
+    {
+      "id": "test-overlap-en",
+      "split": "test",
+      "language": "en",
+      "categories": ["overlap"],
+      "layout": "overlap",
+      "source": "script-test-overlap-en",
+      "turns": [
+        {
+          "speaker": "en_test_a",
+          "text": "I suggest moving the meeting to next week."
+        },
+        {
+          "speaker": "en_test_b",
+          "text": "No, we only have a free morning left."
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "Then let us shorten the agenda to the main topics."
+        },
+        {
+          "speaker": "en_test_b",
+          "text": "That makes sense, I will prepare short notes."
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "Thanks, see you tomorrow."
+        }
+      ]
+    },
+    {
+      "id": "test-mixed-qa",
+      "split": "test",
+      "language": "mixed",
+      "categories": ["qa"],
+      "layout": "sequential",
+      "source": "script-test-mixed-qa",
+      "turns": [
+        {
+          "speaker": "ru_test_a",
+          "text": "Здравствуйте, расскажите, как прошла проверка нового релиза."
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "The release candidate passed all automated tests on the first run."
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "А как насчёт проверки на медленном интернете?"
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "We tested a slow connection and the download resumed correctly."
+        },
+        {
+          "speaker": "ru_test_a",
+          "text": "Спасибо, тогда выпускаем версию сегодня."
+        },
+        {
+          "speaker": "en_test_a",
+          "text": "Great, I will publish the release notes in the afternoon."
+        }
+      ]
+    }
+  ]
+}

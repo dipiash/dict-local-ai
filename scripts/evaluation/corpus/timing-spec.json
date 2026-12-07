@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "seed": 20261129,
+  "sample_rate": 16000,
+  "minutes": 30,
+  "lead_seconds": 1.0,
+  "tail_seconds": 1.0,
+  "pause_seconds": [0.2, 0.5, 1.0, 2.0, 4.0, 6.0, 10.0],
+  "kinds": ["S", "M", "L", "XL", "M", "L"],
+  "recordings": {
+    "ru": {
+      "voice": "Milena",
+      "rate": 170,
+      "subjects": [
+        "Инженеры",
+        "Аналитики",
+        "Тестировщики",
+        "Дизайнеры",
+        "Менеджеры",
+        "Разработчики",
+        "Администраторы",
+        "Специалисты"
+      ],
+      "verbs": [
+        "проверили",
+        "обсудили",
+        "подготовили",
+        "закрыли",
+        "перенесли",
+        "описали",
+        "собрали",
+        "отправили",
+        "исправили",
+        "согласовали"
+      ],
+      "adjectives": [
+        "новые",
+        "старые",
+        "важные",
+        "сложные",
+        "срочные",
+        "рабочие",
+        "тестовые",
+        "последние"
+      ],
+      "nouns": [
+        "доклады",
+        "заявки",
+        "графики",
+        "документы",
+        "задачи",
+        "таблицы",
+        "сценарии",
+        "настройки",
+        "файлы",
+        "планы"
+      ],
+      "times": [
+        "в понедельник",
+        "во вторник",
+        "вчера вечером",
+        "сегодня утром",
+        "перед релизом",
+        "после обеда",
+        "на этой неделе",
+        "в конце месяца"
+      ],
+      "connectors": [", а затем", ", потому что", ", но", ", и после этого"]
+    },
+    "en": {
+      "voice": "Samantha",
+      "rate": 175,
+      "subjects": [
+        "The engineers",
+        "The analysts",
+        "The testers",
+        "The designers",
+        "Both managers",
+        "Our developers",
+        "The administrators",
+        "Several specialists"
+      ],
+      "verbs": [
+        "checked",
+        "discussed",
+        "prepared",
+        "closed",
+        "moved",
+        "described",
+        "collected",
+        "sent",
+        "fixed",
+        "approved"
+      ],
+      "adjectives": [
+        "new",
+        "old",
+        "important",
+        "complex",
+        "urgent",
+        "weekly",
+        "test",
+        "final"
+      ],
+      "nouns": [
+        "reports",
+        "requests",
+        "charts",
+        "documents",
+        "tasks",
+        "tables",
+        "scenarios",
+        "settings",
+        "files",
+        "plans"
+      ],
+      "times": [
+        "on Monday",
+        "on Tuesday",
+        "yesterday evening",
+        "this morning",
+        "before the release",
+        "after lunch",
+        "this week",
+        "at the end of the month"
+      ],
+      "connectors": [", and then", ", because", ", but", ", and after that"]
+    },
+    "ru-b": {
+      "same_as": "ru"
+    },
+    "en-b": {
+      "same_as": "en"
+    }
+  },
+  "control": {
+    "phrases": 60,
+    "calibration_clips": 20,
+    "calibration_words": 6,
+    "min_pause_seconds": 0.1,
+    "calibration_pause_ms": 600
+  },
+  "repeat": {
+    "repetitions": 12,
+    "pauses": [0.2, 2.0, 10.0],
+    "kind": "M"
+  },
+  "drift": {
+    "tolerance_ms_per_30min": 50,
+    "bootstrap": 1000,
+    "block_seconds": 60
+  }
+}

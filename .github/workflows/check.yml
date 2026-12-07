@@ -76,6 +76,8 @@ jobs:
           .build/der-tests/bin/python -c "from pyannote.metrics.diarization import DiarizationErrorRate"
           .build/der-tests/bin/python -m unittest discover -s scripts/tests
           PYTHONPATH=scripts/evaluation/quality .build/der-tests/bin/python -m unittest discover -s scripts/evaluation/quality/tests
+          python3 -m venv .build/no-der-tests
+          .build/no-der-tests/bin/python -m unittest discover -s scripts/tests -p test_synthetic_bench.py -k test_missing_pyannote_reports_der_as_unavailable_not_zero
           swift test
   macos:
     runs-on: macos-15

@@ -14,7 +14,7 @@ echo '[1/5] Resolving dependencies and compiling'
 checkout="$(pwd -P)"
 binary_dir=$(/usr/bin/arch -arm64 swift build --scratch-path .build/apple-silicon -c release --arch arm64 --show-bin-path)
 overlay=$(python3 scripts/build/prepare-portable-resources.py "$binary_dir" "$checkout/.build/portable-resources")
-/usr/bin/arch -arm64 swift build --scratch-path .build/apple-silicon -c release --arch arm64 -debug-info-format none \
+/usr/bin/arch -arm64 swift build --scratch-path .build/apple-silicon -c release --arch arm64 --product DictLocalAI -debug-info-format none \
   -Xswiftc -vfsoverlay -Xswiftc "$overlay" \
   -Xswiftc -debug-prefix-map -Xswiftc "$checkout=." \
   -Xswiftc -file-prefix-map -Xswiftc "$checkout=." \
@@ -50,7 +50,6 @@ python3 scripts/build/verify-portable-bundle.py "$app"
 python3 scripts/build/verify-silero-bundle.py "$app"
 if [[ -n "$prepare_dir" ]]; then exit 0; fi
 echo '[4/5] Signing the app'
-# TCC follows the signing identity across builds.
 pin_file="$HOME/.config/dict-local-ai/signing-identity"
 identity="${DICT_CODESIGN_IDENTITY:-}"
 pinned=''
@@ -59,7 +58,7 @@ if [[ -f "$pin_file" ]]; then
   if [[ -n "$identity" && "$identity" != "$pinned" ]]; then
     echo 'Error: the requested signing identity differs from the pinned one. The update would break TCC grants.' >&2
     echo "Pinned identity: $pinned" >&2
-    exit 1
+    exit 77
   fi
   identity="$pinned"
 fi
@@ -71,7 +70,7 @@ if [[ -z "$identity" ]]; then
     if (( count > 1 )); then
       echo "Multiple signing certificates match $prefix. Specify one SHA-1:" >&2
       echo 'DICT_CODESIGN_IDENTITY=<SHA1> task install' >&2
-      exit 1
+      exit 77
     fi
     if (( count == 1 )); then
       identity="$candidates"
@@ -84,21 +83,31 @@ if [[ -z "$identity" ]]; then
   echo 'Check: security find-identity -v -p codesigning' >&2
   echo 'Set up local signing: task signing:setup' >&2
   echo 'To select a certificate: DICT_CODESIGN_IDENTITY=<SHA1> task install' >&2
-  exit 1
+  exit 77
 fi
 if ! printf '%s\n' "$available" | /usr/bin/grep -Fq -- "$identity"; then
   echo "Certificate $identity is unavailable or untrusted in Keychain." >&2
   echo 'Check: security find-identity -v -p codesigning' >&2
-  exit 1
+  exit 77
 fi
-/usr/bin/codesign --force --timestamp=none --sign "$identity" "$app"
+sign_status=0
+/usr/bin/perl -e 'alarm shift; exec @ARGV' "${DICT_CODESIGN_TIMEOUT:-120}" \
+  /usr/bin/codesign --force --timestamp=none --sign "$identity" "$app" || sign_status=$?
+if (( sign_status != 0 )); then
+  if (( sign_status == 142 )); then
+    echo 'codesign waited for Keychain approval. Run task install once in a GUI session and choose Always Allow.' >&2
+  else
+    echo 'codesign could not sign the app. Check that the login keychain is unlocked and the key is available.' >&2
+  fi
+  exit 77
+fi
 requirement=$(/usr/bin/codesign -d -r- "$app" 2>&1)
 if [[ "$requirement" == *'cdhash '* ]]; then
   echo 'The signature uses a CDHash requirement that cannot preserve TCC grants across builds.' >&2
-  exit 1
+  exit 77
 fi
 source scripts/development/tcc-signing.sh
-dict_tcc_assert_stable_signature "$app"
+dict_tcc_assert_stable_signature "$app" || exit 77
 mkdir -p "$(dirname "$pin_file")"
 printf '%s\n' "$identity" > "$pin_file"
 chmod 600 "$pin_file"
