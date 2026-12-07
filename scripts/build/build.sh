@@ -38,6 +38,9 @@ if [[ -z "$version" ]]; then
 fi
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version: $version" >&2; exit 1; }
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
+code_sha=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then code_dirty=1; else code_dirty=0; fi
+/usr/libexec/PlistBuddy -c "Add :DictCodeSha string $code_sha" -c "Add :DictCodeDirty string $code_dirty" "$app/Contents/Info.plist"
 cp THIRD_PARTY_NOTICES.md LICENSE "$app/Contents/Resources/"
 cp -R Resources/Licenses Resources/Models "$app/Contents/Resources/"
 cp Resources/App/AppIcon.icns Resources/App/BrandMark.png "$app/Contents/Resources/"

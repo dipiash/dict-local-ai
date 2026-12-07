@@ -405,6 +405,8 @@
 "settings.secure-input-active" = "Secure Input is active. Shortcuts may be unavailable until it is disabled.";
 "recognition.speaker-search-failed" = "Speaker recognition failed. The transcript is available without speaker labels.";
 "models.voice-profiles-detail" = "ResNet34-LM and Silero VAD process voice samples for People. They are installed with the other models.";
+"history.dictation-interrupted" = "The dictation recording ended early. This record contains only the text saved through %@.";
+"history.meeting-interrupted" = "The meeting recording ended early. This record contains only the text saved through %@.";
 "history.title-too-long" = "Use a title of no more than %lld characters.";
 "history.record-in-progress" = "You can rename this record after recording finishes.";
 "settings.people" = "People";
@@ -531,5 +533,14 @@
 "settings.meetings" = "Meetings";
 "settings.record-my-voice-in-meetings" = "Record my voice in meetings";
 "settings.record-my-voice-in-meetings-hint" = "Capture your microphone alongside system audio and label your speech “Me”. Repeated words from other participants are omitted. Microphone permission is required. When Bluetooth headphones are connected, capture uses the built-in microphone to keep the headphones in music mode.";
+"dictation.audio-backlog" = "Dictation stopped because audio could not be written to disk fast enough. The recording captured so far is available for retranscription.";
+"dictation.audio-incomplete-retry" = "The disk ran out of space and only part of the audio was saved. Retranscription would replace the existing text with a shorter version, so the existing text has been preserved.";
+"history.dictation-recording-now" = "Recording in progress";
+"meeting.own-voice-stopped" = "Microphone capture stopped. The meeting continues using system audio alone.";
+"history.rename" = "Rename…";
+"history.rename-record" = "Rename Record";
+"history.rename-message" = "Clear the field to restore the automatically generated title.";
+"history.title-field" = "Title";
+"history.could-not-rename" = "Unable to rename the record: %@";
 "transcript.microphone-provisional" = "Mic";
 "transcript.me" = "Me";

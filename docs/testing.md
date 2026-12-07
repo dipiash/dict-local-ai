@@ -34,7 +34,7 @@ applicable scenarios below before release.
 
 ## Continuous integration
 
-The Check workflow runs on pushes, pull requests and manual dispatches. Its
+The Check workflow runs on pushes to `main`, pull requests and manual dispatches. Its
 independent Linux static-checks job runs actionlint against GitHub workflows,
 Biome formatting checks against tracked JSON, JSONC, YAML and Markdown files
 (excluding third-party license texts), and Python syntax checks against every

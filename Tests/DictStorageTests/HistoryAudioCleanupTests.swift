@@ -147,13 +147,15 @@ final class HistoryAudioCleanupTests: XCTestCase {
     XCTAssertEqual(try store.load(id)?.audioFile, "live.m4a")
   }
 
-  func testUpdatingRecordCanAttachNewlyAvailableAudio() throws {
+  func testOnlyTheLinkOperationAttachesAudioNotARecordUpdate() throws {
     let store = try store()
     let id = try record(store, audioFile: nil)
     try write("late.m4a")
     var document = try XCTUnwrap(store.load(id))
     document.audioFile = "late.m4a"
     try store.replace(id, transcript: document)
+    XCTAssertNil(try store.load(id)?.audioFile)
+    try store.setAudioReference(id: id, name: "late.m4a")
     XCTAssertEqual(try store.load(id)?.audioFile, "late.m4a")
   }
 

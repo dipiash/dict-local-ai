@@ -9,6 +9,7 @@ final class DictationSession: ObservableObject {
   private let workflow: DictationWorkflow
   private let historySaved: @MainActor () -> Void
   private let historySaveFailed: @MainActor (Error) -> Void
+  private let matchSaved: @Sendable (UUID) -> Void
   let hotkeys: Hotkeys
   private let services: any DictationRecognizing
   private var lease: ModeCoordinator.Lease?
@@ -19,7 +20,6 @@ final class DictationSession: ObservableObject {
   private var pendingFinish = false
   private var preparingMicrophone = false
   private var audioRequestID = UUID()
-  private var latestRecordedAudio: HistoryAudioFile?
   @Published private(set) var phase = DictationPhase.idle {
     didSet { hotkeys.updateShortcutAvailability() }
   }
@@ -32,11 +32,16 @@ final class DictationSession: ObservableObject {
   @Published private(set) var level: Float = 0
   @Published private(set) var handsFree = false
   @Published private(set) var noticeIsSuccess = false
-  /// Shown over other apps when the dictation shortcut is pressed during a meeting or file job.
   @Published private(set) var busyNotice: String?
   private var dismissBlockMessageTask: Task<Void, Never>?
+  var insertText: (String, InsertionTarget?, Bool) -> TextInsertionOutcome = {
+    TextInsertion.insert($0, target: $1, restoreClipboard: $2)
+  }
+  var copyText: (String) -> Bool = { TextInsertion.copy($0) }
   var onShowPanel: () -> Void = {}
   var onHidePanel: () -> Void = {}
+  var microphoneAuthorized: () -> Bool = { SystemPermissions.microphone == .authorized }
+  var accessibilityGranted: () -> Bool = { SystemPermissions.accessibility }
   var onShowActionResult: () -> Void = {}
   var onHideActionResult: () -> Void = {}
   var onOpenSettings: () -> Void = {}
@@ -45,13 +50,22 @@ final class DictationSession: ObservableObject {
   var canExportJSON: Bool { phase == .result && transcript?.segments.isEmpty == false }
   private var noticeDismissTask: Task<Void, Never>?
   private let makeAudio: (@escaping @MainActor @Sendable () -> Void) -> any DictationCapturing
-  private lazy var audio = makeAudio { [weak self] in
-    self?.interrupt(
-      reason: L10n.text("dictation.the-microphone-changed-or-disconnected"),
-      cause: "microphone_changed")
+  private lazy var audio: any DictationCapturing = makeAudio { [weak self] in
+    guard let self else { return }
+    if self.audio.stalled {
+      self.interrupt(reason: L10n.text("dictation.audio-backlog"), cause: "audio_backlog")
+    } else {
+      self.interrupt(
+        reason: L10n.text("dictation.the-microphone-changed-or-disconnected"),
+        cause: "microphone_changed")
+    }
   }
   private var session: RecognitionSession?
   private var sentSamples = 0
+  private var recording: DictationRecording?
+  @Published private(set) var recordID: UUID?
+  private let captureStop = DictationCaptureStop()
+  private let cleanup: DictationRecordCleanup
   private var startedAt: TimeInterval = 0
   private var timer: Timer?
   private var subscriptions = Set<AnyCancellable>()
@@ -61,8 +75,6 @@ final class DictationSession: ObservableObject {
   private var pasteSuppressed = false
   private var holdMode = HoldRecordingMode()
   private var lastWindowUpdate = 0.0
-
-  private let matchSaved: @Sendable (UUID) -> Void
 
   init(
     preferences: Preferences, hotkeys: Hotkeys, recognizer: any DictationRecognizing,
@@ -79,6 +91,7 @@ final class DictationSession: ObservableObject {
     self.historySaveFailed = historySaveFailed
     self.hotkeys = hotkeys
     self.services = recognizer
+    cleanup = DictationRecordCleanup(workflow: workflow, deleted: historySaved)
     hotkeys.onStart = { [weak self] in self?.start(handsFree: false) }
     hotkeys.onFinish = { [weak self] in self?.finish() }
     hotkeys.onFinishWithoutPaste = { [weak self] in self?.finishWithoutPaste() }
@@ -143,12 +156,12 @@ final class DictationSession: ObservableObject {
       showActionMessage(L10n.text("dictation.download-a-model-in-settings"))
       return
     }
-    guard SystemPermissions.microphone == .authorized else {
+    guard microphoneAuthorized() else {
       workflow.release(lease)
       showActionMessage(L10n.text("dictation.allow-microphone-access-in-the"))
       return
     }
-    guard SystemPermissions.accessibility else {
+    guard accessibilityGranted() else {
       workflow.release(lease)
       showActionMessage(L10n.text("dictation.allow-accessibility-access-in-the"))
       return
@@ -172,6 +185,7 @@ final class DictationSession: ObservableObject {
             guard let self, self.session === current, !current.cancelled else { return }
             self.transcript?.segments.append(contentsOf: segments)
             self.transcript?.processedUntil = end
+            self.workflow.appendToRecord(segments, until: end)
             self.lastWindowUpdate = ProcessInfo.processInfo.systemUptime
             DiagnosticLog.shared.event(
               "dictation", "decoded", "segments=\(segments.count) until=\(end)")
@@ -215,6 +229,7 @@ final class DictationSession: ObservableObject {
         transcript?.startedAt = Date()
         message = L10n.text("dictation.listening")
         sentSamples = 0
+        openRecording()
         allowInsertion = !pasteSuppressed
         phase = .recording
         onShowPanel()
@@ -232,6 +247,20 @@ final class DictationSession: ObservableObject {
         showActionMessage(L10n.error(error))
       }
     }
+  }
+  private func openRecording() {
+    let workflow = workflow
+    let keeps = preferences.keepsAudio && preferences.saveHistory
+    let opened = DictationRecording(
+      keepsAudio: keeps, link: { name, id in try workflow.linkAudio(name, to: id) },
+      unlink: { id in try workflow.unlinkAudio(of: id) })
+    recording = opened
+    if let opened { audio.attach { opened.write($0) } }
+    transcript?.audioFileInProgress = opened?.pendingName
+    if let transcript {
+      recordID = workflow.beginRecord(transcript, saveHistory: preferences.saveHistory)
+    }
+    opened?.bind(record: recordID)
   }
   static func blockedDictationMessageKey(_ busy: DictationWorkflow.Busy) -> String? {
     switch busy {
@@ -274,14 +303,18 @@ final class DictationSession: ObservableObject {
   }
   private var ticks = 0
   private func tick() {
-    hotkeys.pollSecureInput()
     ticks += 1
+    hotkeys.pollSecureInput()
     guard phase == .recording, session != nil else { return }
     elapsed = min(
       DictationWorkflow.maximumSeconds, Int(ProcessInfo.processInfo.systemUptime - startedAt))
     level = audio.level
-    let delta = audio.copy(from: sentSamples)
+    let delta = audio.drain()
     sentSamples += delta.count
+    if recording?.backlogged == true {
+      interrupt(reason: L10n.text("dictation.audio-backlog"), cause: "audio_backlog")
+      return
+    }
     if !delta.isEmpty {
       let accepted = pipeline?.append(
         samples: delta, at: Double(sentSamples - delta.count) / 16_000)
@@ -294,13 +327,12 @@ final class DictationSession: ObservableObject {
     }
     if workflow.shouldFinish(elapsed: elapsed, sampleCount: audio.count) { finish() }
   }
-  private func finishWithoutPaste() {
+  func finishWithoutPaste() {
     guard holdMode.endsOnRelease else { return }
     pasteSuppressed = true
     allowInsertion = false
     finish()
   }
-
   func finish() {
     if phase == .processing, pipeline == nil || preparingMicrophone {
       pendingFinish = true
@@ -318,10 +350,10 @@ final class DictationSession: ObservableObject {
     let requestID = audioRequestID
     Task { [weak self] in
       guard let self else { return }
-      await self.audio.stop(requestID: requestID, discard: false)
+      let tail = await self.audio.stopAndDrain(requestID: requestID)
       guard self.session === session, !session.cancelled else { return }
-      let tail = self.audio.copy(from: self.sentSamples)
       self.sentSamples += tail.count
+      self.recording?.close()
       if !tail.isEmpty {
         _ = self.pipeline?.append(
           samples: tail,
@@ -336,86 +368,10 @@ final class DictationSession: ObservableObject {
       guard let self, self.session === current else { return }
       switch result {
       case .success:
-        let duration = Double(self.sentSamples) / 16_000
-        let completion = DictationCompletion(transcript: self.transcript, duration: duration)
-        let samples =
-          completion != nil && self.preferences.keepsAudio ? self.audio.copy(from: 0) : []
-        let recordID = UUID()
-        self.workflow.release(self.lease)
-        self.pipeline = nil
-        self.audio.erase()
-        self.session = nil
-        self.text = completion?.text ?? ""
-        guard let completion else {
-          self.transcript?.duration = duration
-          self.transcript?.complete = true
-          self.showTransientNotice(
-            L10n.text("dictation.no-speech-detected"), duration: .milliseconds(2600))
-          return
-        }
-        self.transcript = completion.transcript
-        let (outcome, history) = self.workflow.finish(
-          completion, saveHistory: self.preferences.saveHistory, id: recordID,
-          insert: { text in
-            PasteGate.allows(
-              insertionAllowed: self.allowInsertion,
-              secureInputActive: self.hotkeys.secureInputIsOnNow())
-              ? TextInsertion.insert(
-                text, target: self.completionTarget,
-                restoreClipboard: self.preferences.restoreClipboard) : .unavailable
-          },
-          insertInEditor: { text in
-            self.allowInsertion && self.internalEditorWasTarget && self.internalEditorFocused
-              && TextInsertion.insertInFocusedLocalEditor(text)
-          },
-          copy: { text in
-            let copied = TextInsertion.copy(text)
-            DiagnosticLog.shared.event(
-              "insertion", "fallback_clipboard", "success=\(copied) chars=\(text.count)")
-            return copied
-          })
-        switch history {
-        case .success:
-          self.latestRecordedAudio = HistoryAudioFile.save(
-            samples,
-            onStored: { [workflow = self.workflow, matchSaved = self.matchSaved] name in
-              try workflow.linkAudio(name, to: recordID)
-              matchSaved(recordID)
-            },
-            onOpened: { [workflow = self.workflow] name in
-              try workflow.markAudioInProgress(name, for: recordID)
-            })
-          self.historySaved()
-        case .failure(let error):
-          self.historySaveFailed(error)
-        case nil: break
-        }
-        DiagnosticLog.shared.event(
-          "dictation", "completed",
-          "chars=\(completion.text.count) insertion=\(outcome) completion_target=\(self.completionTarget == nil ? "none" : "present") audio=\(self.preferences.keepsAudio ? "saved" : "off")"
-        )
-        switch outcome {
-        case .inserted:
-          self.showTransientNotice(
-            L10n.text("dictation.text-inserted-a-copy-is"), duration: .milliseconds(1800),
-            success: true, preserveResult: true)
-        case .pasteRequested:
-          // Showing the result window here can interrupt a pending paste.
-          self.showTransientNotice(
-            L10n.text("dictation.paste-requested-check-the-target"),
-            duration: .milliseconds(3000), preserveResult: true)
-        case .copied:
-          self.showTransientNotice(
-            L10n.text("dictation.could-not-confirm-the-target"),
-            duration: .seconds(6), preserveResult: true)
-        case .retained:
-          self.phase = .result
-          self.message = L10n.text("dictation.could-not-paste-or-update")
-          self.onHidePanel()
-          self.onShowActionResult()
-        }
+        self.deliver(insertText: nil)
       case .failure(let error):
         DiagnosticLog.shared.event("dictation", "recognition_failed", "error=\(type(of: error))")
+        self.interruptRecord()
         self.workflow.release(self.lease)
         self.pipeline?.cancel()
         self.pipeline = nil
@@ -426,9 +382,92 @@ final class DictationSession: ObservableObject {
       }
     }
   }
+  private func deliver(insertText: String?) {
+    let duration = Double(self.sentSamples) / 16_000
+    self.transcript?.audioTruncated = self.recording?.truncated == true ? true : nil
+    let completion = DictationCompletion(transcript: self.transcript, duration: duration)
+    let recordID = self.recordID ?? UUID()
+    let recordExists = self.recordID != nil
+    let recording = self.recording
+    self.recording = nil
+    self.recordID = nil
+    self.workflow.release(self.lease)
+    self.pipeline = nil
+    self.audio.erase()
+    self.session = nil
+    self.text = completion?.text ?? ""
+    guard let completion else {
+      self.transcript?.duration = duration
+      self.transcript?.complete = true
+      self.cleanup.delete(recordExists ? recordID : nil)
+      recording?.discard()
+      self.showTransientNotice(
+        L10n.text("dictation.no-speech-detected"), duration: .milliseconds(2600))
+      return
+    }
+    self.transcript = completion.transcript
+    let saveHistory = self.preferences.saveHistory
+    let keepsAudio = self.preferences.keepsAudio
+    if !saveHistory { self.cleanup.delete(recordExists ? recordID : nil) }
+    let (outcome, history) = self.workflow.finish(
+      completion, saveHistory: saveHistory, id: recordID, insertText: insertText,
+      recordExists: recordExists,
+      insert: { text in
+        PasteGate.allows(
+          insertionAllowed: self.allowInsertion,
+          secureInputActive: self.hotkeys.secureInputIsOnNow())
+          ? self.insertText(
+            text, self.completionTarget, self.preferences.restoreClipboard) : .unavailable
+      },
+      insertInEditor: { text in
+        self.allowInsertion && self.internalEditorWasTarget && self.internalEditorFocused
+          && TextInsertion.insertInFocusedLocalEditor(text)
+      },
+      copy: { text in
+        let copied = self.copyText(text)
+        DiagnosticLog.shared.event(
+          "insertion", "fallback_clipboard", "success=\(copied) chars=\(text.count)")
+        return copied
+      })
+    switch history {
+    case .success: self.historySaved()
+    case .failure(let error): self.historySaveFailed(error)
+    case nil: break
+    }
+    recording?.succeeded(saveHistory: saveHistory, keepsAudio: keepsAudio)
+    if case .success = history, saveHistory, keepsAudio, let recording {
+      let matchSaved = matchSaved
+      Task.detached(priority: .utility) {
+        if await recording.close().value { matchSaved(recordID) }
+      }
+    }
+    DiagnosticLog.shared.event(
+      "dictation", "completed",
+      "chars=\(completion.text.count) insertion=\(outcome) completion_target=\(self.completionTarget == nil ? "none" : "present") audio=\(self.preferences.keepsAudio ? "saved" : "off")"
+    )
+    switch outcome {
+    case .inserted:
+      self.showTransientNotice(
+        L10n.text("dictation.text-inserted-a-copy-is"), duration: .milliseconds(1800),
+        success: true, preserveResult: true)
+    case .pasteRequested:
+      self.showTransientNotice(
+        L10n.text("dictation.paste-requested-check-the-target"),
+        duration: .milliseconds(3000), preserveResult: true)
+    case .copied:
+      self.showTransientNotice(
+        L10n.text("dictation.could-not-confirm-the-target"),
+        duration: .seconds(6), preserveResult: true)
+    case .retained:
+      self.phase = .result
+      self.message = L10n.text("dictation.could-not-paste-or-update")
+      self.onHidePanel()
+      self.onShowActionResult()
+    }
+  }
   func retry() {
     guard workflow.canRetry(phase: phase) else { return }
-    guard audio.count > 0 else {
+    guard recording != nil else {
       cancel()
       showTransientNotice(
         L10n.text("dictation.the-recording-has-no-audio"), duration: .milliseconds(2600))
@@ -436,6 +475,7 @@ final class DictationSession: ObservableObject {
     }
     guard let acquired = workflow.retry() else { return }
     lease = acquired
+    let previous = (phase: phase, message: message)
     session?.cancel()
     let current = RecognitionSession()
     session = current
@@ -443,18 +483,42 @@ final class DictationSession: ObservableObject {
     onHideActionResult()
     allowInsertion = false
     completionTarget = nil
-    transcript = FileTranscript(
-      source: L10n.text("menu.dictation-label"), duration: Double(audio.count) / 16_000)
     phase = .processing
     message = L10n.text("dictation.recognizing-again")
     onShowPanel()
     preparation = Task {
+      await captureStop.finished()
+      guard self.session === current, !current.cancelled, let recording else { return }
+      guard await recording.close().value, recording.sampleCount > 0 else {
+        cancel()
+        showTransientNotice(
+          L10n.text("dictation.the-recording-has-no-audio"), duration: .milliseconds(2600))
+        return
+      }
+      guard !recording.truncated else {
+        DiagnosticLog.shared.event("dictation", "retry_refused", "reason=truncated_audio")
+        workflow.release(lease)
+        session = nil
+        phase = previous.phase
+        message = L10n.text("dictation.audio-incomplete-retry")
+        onHidePanel()
+        onShowActionResult()
+        return
+      }
+      var retried = FileTranscript(
+        source: L10n.text("menu.dictation-label"),
+        duration: Double(recording.sampleCount) / 16_000)
+      retried.startedAt = transcript?.startedAt
+      retried.audioFileInProgress = recording.pendingName
+      transcript = retried
+      workflow.beginRetry(recordID, with: retried)
       do {
         let engine = try await services.makeDictationPipeline(
           onUpdate: { [weak self] segments, end in
             guard let self, self.session === current, !current.cancelled else { return }
             self.transcript?.segments.append(contentsOf: segments)
             self.transcript?.processedUntil = end
+            self.workflow.appendToRecord(segments, until: end)
             self.lastWindowUpdate = ProcessInfo.processInfo.systemUptime
             DiagnosticLog.shared.event(
               "dictation", "decoded", "segments=\(segments.count) until=\(end)")
@@ -468,15 +532,13 @@ final class DictationSession: ObservableObject {
           return
         }
         pipeline = engine
-        sentSamples = audio.count
-        let samples = audio.copy(from: 0)
-        for start in stride(from: 0, to: samples.count, by: 64_000) {
-          guard !current.cancelled else { return }
-          _ = engine.append(
-            samples: Array(samples[start..<min(start + 64_000, samples.count)]),
-            at: Double(start) / 16_000)
+        sentSamples = 0
+        _ = try await recording.replay(session: current) { samples, start in
+          _ = engine.append(samples: samples, at: Double(start) / 16_000)
+          self.sentSamples = start + samples.count
           await engine.waitForDrain()
         }
+        guard !current.cancelled else { return }
         complete(current)
       } catch {
         guard self.session === current else { return }
@@ -495,7 +557,9 @@ final class DictationSession: ObservableObject {
     preparingMicrophone = false
     pendingFinish = false
     let requestID = audioRequestID
-    Task { await audio.stop(requestID: requestID, discard: false) }
+    let recording = recording
+    captureStop.begin(capture: audio, requestID: requestID, recording: recording)
+    interruptRecord()
     session?.cancel()
     pipeline?.cancel()
     pipeline = nil
@@ -522,6 +586,10 @@ final class DictationSession: ObservableObject {
     transcript = nil
     let requestID = audioRequestID
     Task { await audio.stop(requestID: requestID, discard: true) }
+    cleanup.delete(recordID)
+    recording?.discard()
+    recording = nil
+    recordID = nil
     pipeline?.cancel()
     pipeline = nil
     preparation?.cancel()
@@ -534,6 +602,14 @@ final class DictationSession: ObservableObject {
     onHidePanel()
     onHideActionResult()
   }
+  private func interruptRecord() {
+    recordID = cleanup.interrupted(
+      id: recordID, recording: recording, saveHistory: preferences.saveHistory,
+      duration: Double(sentSamples) / 16_000)
+  }
+
+  func retryPendingCleanup() { cleanup.retryPending() }
+
   func save(_ format: String) {
     do {
       let destination: URL?
@@ -621,8 +697,6 @@ final class DictationSession: ObservableObject {
   }
   func shutdown() {
     cancel()
-    // Wait for the file to finish so the History reference points to a complete recording.
-    latestRecordedAudio?.finalizeBeforeExit()
     timer?.invalidate()
     hotkeys.shutdown()
   }

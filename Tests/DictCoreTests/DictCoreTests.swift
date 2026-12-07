@@ -3,7 +3,7 @@ import XCTest
 @testable import DictCore
 
 final class DictCoreTests: XCTestCase {
-  func testThirtyMinutesAreCoveredOnceWithBoundedWindows() {
+  func testLongestDictationIsCoveredOnceWithBoundedWindows() {
     var position = 0
     var windows: [AudioWindow] = []
     let count = AudioWindow.maximumSamples

@@ -6,10 +6,13 @@ import SwiftUI
 struct HistoryView: View {
   @ObservedObject var store: HistoryStore
   @ObservedObject var meeting: MeetingSession
-  @ObservedObject var speakerLinks: SpeakerLinksModel
-  @ObservedObject var voiceSamples: HistoryVoiceSampleModel
+  @ObservedObject var dictation: DictationSession
+  @EnvironmentObject var speakerLinks: SpeakerLinksModel
+  @EnvironmentObject var voiceSamples: HistoryVoiceSampleModel
   @State private var filter: Filter = .all
   @State private var deleteTarget: UUID?
+  @State private var renameTarget: UUID?
+  @State private var renameText = ""
   @State private var confirmClear = false
   @State private var notice = ""
   @State private var pendingChange: PendingHistoryChange?
@@ -56,13 +59,50 @@ struct HistoryView: View {
     store.entries.first { $0.id == store.draftID }
   }
 
-  private var linkContext: SpeakerLinkContext? {
-    guard let id = store.draftID, let document = store.draftDocument else { return nil }
-    return SpeakerLinkContext(recording: id, layoutHash: SpeakerLayout.hash(of: document.segments))
-  }
+  private var linkContext: SpeakerLinkContext? { store.linkContext }
 
   private var currentMeetingIsSelected: Bool {
     meeting.running && meeting.selectedMeeting == store.draftID && store.draftID != nil
+  }
+
+  private func isRecordingDictation(_ id: UUID?) -> Bool {
+    id != nil && dictation.recordID == id
+  }
+
+  private var activeRecordIsSelected: Bool {
+    currentMeetingIsSelected || isRecordingDictation(store.draftID)
+  }
+
+  private func transcriptView(_ document: FileTranscript, category: RecordingCategory)
+    -> some View
+  {
+    let readOnly = category == .dictation || currentMeetingIsSelected
+    return TranscriptResultView(
+      transcript: document, usageScreen: .history, editable: !readOnly,
+      rename: { id, name in store.renameDraftSpeaker(id, name: name) },
+      editText: readOnly ? nil : { index, text in store.editDraftSegment(index, text: text) },
+      playFromTimestamp: store.audio.fileURL(audioFile: document.audioFile) == nil
+        ? nil
+        : { start in
+          if let id = store.draftID {
+            playHistoryAudio(id: id, document: document, from: start)
+          }
+        },
+      profileNames: speakerLinks.profileNames(typed: document.speakerNames, shownOn: linkContext),
+      speakerExtras: activeRecordIsSelected
+        ? nil
+        : { slot in
+          AnyView(
+            SpeakerLinkRow(
+              model: speakerLinks, slot: slot, context: linkContext,
+              typedName: document.speakerNames[slot] ?? "", samples: voiceSamples,
+              sampleSource: SpeakerSampleSource(
+                audio: HistoryVoiceSample.Audio(
+                  system: store.audio.fileURL(audioFile: document.audioFile),
+                  microphone: store.audio.fileURL(audioFile: document.ownVoiceAudioFile),
+                  isDictation: category == .dictation),
+                segments: document.segments)))
+        })
   }
 
   var body: some View {
@@ -86,9 +126,8 @@ struct HistoryView: View {
             UsageTelemetry.action(.history, .clearHistoryPrompt)
             requestHistoryChange(.clear)
           }
-          .disabled(visible.isEmpty || meeting.running)
+          .disabled(visible.isEmpty || meeting.running || dictation.recordID != nil)
         }
-        // Changing toolbar height after selection moves the history list.
         ViewThatFits(in: .horizontal) {
           HStack(spacing: DesignTokens.Spacing.xs) {
             historyFilter
@@ -147,6 +186,10 @@ struct HistoryView: View {
                     .foregroundStyle(.secondary)
                   Text(entry.title).lineLimit(1).font(.subheadline.weight(.medium))
                 }
+                if isRecordingDictation(entry.id) {
+                  Text(L10n.text("history.dictation-recording-now"))
+                    .font(AppStyle.caption).foregroundStyle(.red)
+                }
                 Text(entry.createdAt, format: .dateTime.day().month(.abbreviated).hour().minute())
                   .font(AppStyle.caption).foregroundStyle(.secondary)
                 Text(
@@ -164,6 +207,10 @@ struct HistoryView: View {
               }
               .padding(.vertical, DesignTokens.Spacing.xxs)
               .tag(entry.id)
+              .contextMenu {
+                Button(L10n.text("history.rename")) { startRename(entry) }
+                  .disabled(!canRename(entry))
+              }
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
@@ -186,7 +233,20 @@ struct HistoryView: View {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.s) {
                   HStack {
                     VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
-                      Text(selected.title).font(AppStyle.section).lineLimit(2)
+                      HStack(spacing: DesignTokens.Spacing.xs) {
+                        Text(selected.title).font(AppStyle.section).lineLimit(2)
+                          .onTapGesture { if canRename(selected) { startRename(selected) } }
+                        Button {
+                          startRename(selected)
+                        } label: {
+                          Image(systemName: "pencil")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(!canRename(selected))
+                        .help(L10n.text("history.rename"))
+                        .accessibilityLabel(L10n.text("history.rename"))
+                        .accessibilityIdentifier("history-rename")
+                      }
                       Text(
                         "\(label(for: selected.category)) · \(FileTranscript.time(document.duration))"
                       )
@@ -194,43 +254,22 @@ struct HistoryView: View {
                     }
                     Spacer()
                   }
-                  TranscriptResultView(
-                    transcript: document, usageScreen: .history,
-                    editable: selected.category != .dictation && !currentMeetingIsSelected,
-                    rename: { id, name in
-                      store.renameDraftSpeaker(id, name: name)
-                    },
-                    editText: selected.category == .dictation || currentMeetingIsSelected
-                      ? nil
-                      : {
-                        index, text in
-                        store.editDraftSegment(index, text: text)
-                      },
-                    playFromTimestamp: store.audio.fileURL(audioFile: document.audioFile) == nil
-                      ? nil
-                      : { start in
-                        if let id = store.draftID {
-                          playHistoryAudio(id: id, document: document, from: start)
-                        }
-                      },
-                    profileNames: speakerLinks.profileNames(
-                      typed: document.speakerNames, shownOn: linkContext),
-                    speakerExtras: currentMeetingIsSelected
-                      ? nil
-                      : { slot in
-                        AnyView(
-                          SpeakerLinkRow(
-                            model: speakerLinks, slot: slot, context: linkContext,
-                            typedName: document.speakerNames[slot] ?? "", samples: voiceSamples,
-                            sampleSource: SpeakerSampleSource(
-                              audio: HistoryVoiceSample.Audio(
-                                system: store.audio.fileURL(audioFile: document.audioFile),
-                                microphone: store.audio.fileURL(
-                                  audioFile: document.ownVoiceAudioFile),
-                                isDictation: selected.category == .dictation),
-                              segments: document.segments)))
-                      }
-                  )
+                  if isRecordingDictation(selected.id) {
+                    Text(L10n.text("history.dictation-recording-now"))
+                      .font(AppStyle.caption).foregroundStyle(.red)
+                      .accessibilityIdentifier("history-recording-note")
+                  }
+                  if document.interrupted == true {
+                    Text(
+                      L10n.text(
+                        selected.category == .dictation
+                          ? "history.dictation-interrupted" : "history.meeting-interrupted",
+                        FileTranscript.time(document.processedUntil))
+                    )
+                    .font(AppStyle.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("history-interrupted-note")
+                  }
+                  transcriptView(document, category: selected.category)
 
                 }
                 .padding(DesignTokens.Spacing.m)
@@ -272,13 +311,13 @@ struct HistoryView: View {
       keyboardMonitor.stop()
       store.audio.stop(reason: .viewClosed)
     }
-    .task(id: linkContext) { await speakerLinks.show(recording: store.draftID) }
-    .onReceive(NotificationCenter.default.publisher(for: .speakerSuggestionsDidChange)) { _ in
-      Task { await speakerLinks.refreshLinks() }
-    }
     .onChange(of: store.draftID) { _, _ in store.audio.stop(reason: .switched) }
+    .task(id: linkContext) { await speakerLinks.show(recording: store.draftID) }
     .onReceive(NotificationCenter.default.publisher(for: .recordingStoreDidChange)) { _ in
       store.reload()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .speakerSuggestionsDidChange)) { _ in
+      Task { await speakerLinks.refreshLinks() }
     }
     .confirmationDialog(
       L10n.text("history.unsaved-changes"),
@@ -303,6 +342,23 @@ struct HistoryView: View {
       }
     } message: {
       Text(L10n.text("history.this-deletion-is-permanent-original"))
+    }
+    .alert(
+      L10n.text("history.rename-record"),
+      isPresented: Binding(
+        get: { renameTarget != nil },
+        set: { if !$0 { renameTarget = nil } })
+    ) {
+      TextField(L10n.text("history.title-field"), text: $renameText)
+        .accessibilityIdentifier("history-rename-field")
+      Button(L10n.text("menu.cancel"), role: .cancel) { renameTarget = nil }
+      Button(L10n.text("menu.save")) {
+        UsageTelemetry.action(.history, .renameEntryConfirm)
+        if let renameTarget { store.rename(renameTarget, to: renameText) }
+        renameTarget = nil
+      }
+    } message: {
+      Text(L10n.text("history.rename-message"))
     }
     .alert(
       L10n.text("history.delete-this-record"),
@@ -383,22 +439,34 @@ struct HistoryView: View {
       if let document = store.draftDocument, selected != nil {
         Button(L10n.text("menu.copy")) {
           UsageTelemetry.action(.history, .copyTranscript)
-          TextInsertion.copy(document.plainText)
+          TextInsertion.copy(shownDocument(document).plainText)
         }
-        Button("TXT…") { export(document, format: "txt") }
-        Button("JSON…") { export(document, format: "json") }
+        Button("TXT…") { export(shownDocument(document), format: "txt") }
+        Button("JSON…") { export(shownDocument(document), format: "json") }
         if store.draftDirty {
           Button(L10n.text("menu.save")) { _ = store.saveDraft() }
-            .disabled(currentMeetingIsSelected)
+            .disabled(activeRecordIsSelected)
         }
         Button(L10n.text("history.delete"), role: .destructive) {
           requestHistoryChange(.delete(store.draftID))
         }
-        .disabled(currentMeetingIsSelected)
+        .disabled(activeRecordIsSelected)
       }
     }
     .disabled(store.draftDocument == nil || selected == nil)
     .accessibilityIdentifier("history-record-actions")
+  }
+
+  private func canRename(_ entry: RecordingSummary) -> Bool {
+    entry.canRename && !(meeting.running && meeting.selectedMeeting == entry.id)
+      && !isRecordingDictation(entry.id)
+  }
+
+  private func startRename(_ entry: RecordingSummary) {
+    guard canRename(entry) else { return }
+    UsageTelemetry.action(.history, .renameEntryPrompt)
+    renameText = entry.title
+    renameTarget = entry.id
   }
 
   private func requestHistoryChange(_ change: PendingHistoryChange) {
@@ -452,18 +520,24 @@ struct HistoryView: View {
     do {
       try store.audio.play(
         id: id, audioFile: document.audioFile,
-        microphone: HistoryMicrophoneTrack(document: document), from: time)
+        microphone: HistoryMicrophoneTrack(document: document),
+        from: time)
     } catch {
       notice = L10n.text("history.could-not-play", L10n.error(error))
     }
   }
 
+  private func shownDocument(_ document: FileTranscript) -> FileTranscript {
+    document.showingProfileNames(
+      speakerLinks.profileNames(typed: document.speakerNames, shownOn: linkContext))
+  }
+
   private func export(_ transcript: FileTranscript, format: String) {
-    let base = URL(fileURLWithPath: transcript.source).deletingPathExtension().lastPathComponent
-    let named = transcript.showingProfileNames(
-      speakerLinks.profileNames(typed: transcript.speakerNames, shownOn: linkContext))
+    let base =
+      RecordingTitle.fileBasename(selected?.title ?? "")
+      ?? URL(fileURLWithPath: transcript.source).deletingPathExtension().lastPathComponent
     do {
-      if let url = try TranscriptExporter.save(named, format: format, basename: base) {
+      if let url = try TranscriptExporter.save(transcript, format: format, basename: base) {
         notice = L10n.text("dictation.saved", "\(url.lastPathComponent)")
       }
     } catch { notice = L10n.text("history.export-failed", L10n.error(error)) }

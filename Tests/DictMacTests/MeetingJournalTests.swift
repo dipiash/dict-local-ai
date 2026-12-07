@@ -1,5 +1,6 @@
 import DictApplication
 import DictCore
+import DictStorage
 import Foundation
 import XCTest
 
@@ -44,6 +45,30 @@ final class MeetingJournalTests: IsolatedTestCase {
     }
   }
 
+  func testFinalWriteResultIsPerRecordGivenOnceAndReadsNothingBack() throws {
+    try withFolder { folder in
+      let journal = MeetingJournal(directory: folder)
+      let id = journal.begin(FileTranscript(source: "Test", duration: 0))
+      XCTAssertFalse(journal.takeCompleteFinish(id), "not finished yet")
+      journal.finish(duration: 2, complete: true)
+      XCTAssertFalse(journal.takeCompleteFinish(UUID()), "another record")
+      XCTAssertTrue(journal.takeCompleteFinish(id))
+      XCTAssertFalse(journal.takeCompleteFinish(id), "the answer is given once")
+      let other = MeetingJournal(directory: folder)
+      XCTAssertFalse(other.takeCompleteFinish(id))
+      XCTAssertThrowsError(try other.save(FileTranscript(source: "Test", duration: 2), to: id))
+    }
+  }
+
+  func testIncompleteFinalWriteIsNotACompleteSave() throws {
+    try withFolder { folder in
+      let journal = MeetingJournal(directory: folder)
+      let id = journal.begin(FileTranscript(source: "Test", duration: 0))
+      journal.finish(duration: 2, complete: false)
+      XCTAssertFalse(journal.takeCompleteFinish(id))
+    }
+  }
+
   func testFinalizationSupersedesProvisionalLabelsOnDisk() throws {
     try withFolder { folder in
       let journal = MeetingJournal(directory: folder)
@@ -84,6 +109,129 @@ final class MeetingJournalTests: IsolatedTestCase {
       XCTAssertEqual(restored.source, "Восстановление")
       XCTAssertEqual(restored.segments.first?.text, "Сохранённый текст")
       XCTAssertFalse(restored.complete)
+    }
+  }
+
+  func testAudioLinkIsWrittenToTheRecordAndKeepsItsText() throws {
+    try withFolder { folder in
+      let journal = MeetingJournal(directory: folder)
+      let id = journal.begin(FileTranscript(source: "Linked", duration: 0))
+      journal.append([TranscriptSegment(start: 0, end: 1, text: "kept")], until: 1)
+      XCTAssertNil(try journal.read(id)?.audioFile, "The record starts without a link")
+      try journal.linkAudio("closed.m4a", to: id)
+      journal.finish(duration: 1, complete: true)
+      journal.flush()
+
+      let restored = try XCTUnwrap(journal.read(id))
+      XCTAssertEqual(restored.audioFile, "closed.m4a")
+      XCTAssertEqual(restored.segments.map(\.text), ["kept"])
+      XCTAssertTrue(restored.complete)
+    }
+  }
+
+  func testMeetingDeletedBeforeTheLinkLosesItsClosedAudioFile() throws {
+    try withFolder { folder in
+      let journal = MeetingJournal(directory: folder)
+      let id = journal.begin(FileTranscript(source: "Deleted", duration: 0))
+      let audio = try HistoryAudioFile(
+        kind: .meeting, directory: HistoryAudioFile.directory(in: folder))
+      audio.write([Float](repeating: 0.2, count: 16_000), at: 0)
+      try journal.delete(id)
+
+      audio.close(linking: { name in try journal.linkAudio(name, to: id) })
+      audio.finalizeBeforeExit()
+      XCTAssertFalse(
+        FileManager.default.fileExists(
+          atPath: HistoryAudioFile.directory(in: folder).appendingPathComponent(audio.name).path))
+      XCTAssertFalse(HistoryAudioFile.active.contains(audio.name))
+    }
+  }
+
+  private func lockedDatabase(_ folder: URL) throws -> SQLiteLockHolder {
+    _ = try RecordingStore(url: folder.appendingPathComponent("recordings.sqlite3"))
+    return try SQLiteLockHolder(database: folder.appendingPathComponent("recordings.sqlite3"))
+  }
+
+  func testRecordCreationIsRetriedWithTheSameIdWhenTheDatabaseIsBusy() throws {
+    try withFolder { folder in
+      let holder = try lockedDatabase(folder)
+      defer { holder.release() }
+      let journal = MeetingJournal(directory: folder, createAttempts: 3, retryDelay: 0.1)
+      var document = FileTranscript(source: "Retried", duration: 0)
+      document.audioFileInProgress = "pending.m4a"
+      let id = journal.begin(document)
+      DispatchQueue.global().asyncAfter(deadline: .now() + 5.5) { holder.release() }
+      journal.flush()
+
+      let saved = try XCTUnwrap(journal.read(id))
+      XCTAssertEqual(saved.audioFileInProgress, "pending.m4a")
+      XCTAssertEqual(
+        try journal.saved(retentionDays: RecordingRetention.days, now: Date()).count, 1)
+    }
+  }
+
+  func testFileOfARecordThatWasNeverCreatedIsKeptWhenItsLinkFindsNoRecord() throws {
+    try withFolder { folder in
+      let holder = try lockedDatabase(folder)
+      defer { holder.release() }
+      let journal = MeetingJournal(directory: folder, createAttempts: 1, retryDelay: 0.1)
+      let id = journal.begin(FileTranscript(source: "Never created", duration: 0))
+      let audio = try HistoryAudioFile(
+        kind: .meeting, directory: HistoryAudioFile.directory(in: folder))
+      audio.write([Float](repeating: 0.2, count: 16_000), at: 0)
+      journal.flush()
+      holder.release()
+      audio.close(linking: { name in try journal.linkAudio(name, to: id) })
+      audio.finalizeBeforeExit()
+
+      XCTAssertNil(try journal.read(id))
+      XCTAssertTrue(
+        HistoryAudioFile.isDecodable(
+          HistoryAudioFile.directory(in: folder).appendingPathComponent(audio.name)))
+    }
+  }
+
+  func testClosingBeforeTheQueuedRowExistsStillLinksTheAudio() throws {
+    try withFolder { folder in
+      let journal = MeetingJournal(directory: folder)
+      let gate = DispatchSemaphore(value: 0)
+      MeetingJournal.writer.async { gate.wait() }
+      let id = journal.begin(FileTranscript(source: "Quit at once", duration: 0))
+      let audio = try HistoryAudioFile(
+        kind: .meeting, directory: HistoryAudioFile.directory(in: folder))
+      audio.write([Float](repeating: 0.2, count: 16_000), at: 0)
+      audio.close(linking: { name in try journal.linkAudio(name, to: id) })
+      DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { gate.signal() }
+      audio.finalizeBeforeExit()
+
+      XCTAssertEqual(try journal.read(id)?.audioFile, audio.name)
+      XCTAssertTrue(
+        FileManager.default.fileExists(
+          atPath: HistoryAudioFile.directory(in: folder).appendingPathComponent(audio.name).path))
+    }
+  }
+
+  @MainActor
+  func testStoppingDoesNotWaitForADatabaseThatIsLocked() throws {
+    try withFolder { folder in
+      let journal = MeetingJournal(directory: folder)
+      let workflow = MeetingWorkflow(modes: ModeCoordinator(), journal: journal)
+      var transcript: FileTranscript? = workflow.makeTranscript(title: "Busy", startedAt: Date())
+      _ = workflow.beginAutosave(try XCTUnwrap(transcript), enabled: true, onError: { _ in })
+      journal.flush()
+      let holder = try SQLiteLockHolder(
+        database: folder.appendingPathComponent("recordings.sqlite3"))
+      defer { holder.release() }
+      workflow.append(
+        [TranscriptSegment(start: 0, end: 1, text: "queued")], until: 1, elapsed: 1,
+        to: &transcript)
+
+      let began = Date()
+      workflow.finalize(&transcript, elapsed: 2, reason: .requested)
+      workflow.release()
+      XCTAssertLessThan(Date().timeIntervalSince(began), 1)
+      holder.release()
+      journal.flush()
     }
   }
 

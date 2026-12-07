@@ -19,11 +19,13 @@ enum RecognitionCommand: Equatable {
   case help
   case run(RecognitionOptions)
   case mixPlayback(PlaybackMixOptions)
+  case export(recordingID: String, output: String)
   case invalid(String)
 }
 
 enum RecognitionArguments {
   static let flag = "--recognize-audio"
+  static let exportFlag = "--export-recognition-report"
   static let mixFlag = "--mix-playback-audio"
   static let usage = """
     Usage: DictLocalAI --recognize-audio <audio-file> --recognition-mode file|meeting --report-json <json-file> [--microphone-audio <audio-file>]
@@ -35,6 +37,13 @@ enum RecognitionArguments {
 
   // Leave normal launches to AppKit when the command flag is absent.
   static func parse(_ arguments: [String]) -> RecognitionCommand? {
+    if let index = arguments.firstIndex(of: exportFlag) {
+      let rest = Array(arguments[(index + 1)...])
+      guard rest.count == 3, !rest[0].hasPrefix("--"), rest[1] == "--report-json",
+        !rest[2].hasPrefix("--")
+      else { return .invalid("Usage: --export-recognition-report <id> --report-json <file>") }
+      return .export(recordingID: rest[0], output: rest[2])
+    }
     if let index = arguments.firstIndex(of: mixFlag) {
       return PlaybackMixOptions.parse(Array(arguments[(index + 1)...]))
     }
@@ -97,61 +106,38 @@ struct RecognitionReport: Encodable {
     var path: String
     var duration: Double?
   }
-  struct Model: Encodable {
-    var name: String
-    var repository: String
-    var revision: String?
-    var preset: String?
-  }
-  struct Hardware: Encodable {
-    var model: String
-    var macos: String
-    var ramBytes: UInt64
-  }
+  typealias Model = SavedRecognition.Model
+  typealias Hardware = SavedRecognition.Hardware
   struct Segment: Encodable {
     var start: Double
     var end: Double
     var speaker: String?
     var text: String
+    var channel: String?
   }
-  struct Word: Encodable {
-    var text: String
-    var start: Double
-    var end: Double
-    var speaker: String?
-  }
+  typealias Word = SavedRecognition.Word
+
+  typealias Turn = SavedRecognition.Turn
 
   var runId = UUID().uuidString
-  var codeSha = ProcessInfo.processInfo.environment["DICT_CODE_SHA"] ?? "unknown"
-  var codeDirty: Bool? = ProcessInfo.processInfo.environment["DICT_CODE_DIRTY"].map { $0 == "1" }
+  var codeSha = RecognitionProvenance.codeSha
+  var codeDirty: Bool? = RecognitionProvenance.codeDirty
   var mode: String
   var input: Input
   var models: [String: Model] = [:]
-  var hardware = RecognitionHardware.current()
+  var hardware = RecognitionProvenance.hardware()
   var segments: [Segment] = []
   var words: [Word] = []
-  var warnings: [String] = []
+  var diarizerTurns: [Turn]?
   var timings: [String: RecognitionTimingValue] = [:]
   var errors: [String] = []
+  var warnings: [String] = []
 
   func data() throws -> Data {
     let encoder = JSONEncoder()
     encoder.keyEncodingStrategy = .convertToSnakeCase
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
     return try encoder.encode(self)
-  }
-}
-
-enum RecognitionHardware {
-  static func current() -> RecognitionReport.Hardware {
-    var size = 0
-    sysctlbyname("hw.model", nil, &size, nil, 0)
-    var buffer = [CChar](repeating: 0, count: max(size, 1))
-    sysctlbyname("hw.model", &buffer, &size, nil, 0)
-    return RecognitionReport.Hardware(
-      model: String(cString: buffer),
-      macos: ProcessInfo.processInfo.operatingSystemVersionString,
-      ramBytes: ProcessInfo.processInfo.physicalMemory)
   }
 }
 
@@ -183,6 +169,8 @@ enum RecognitionCommandRunner {
     case .invalid(let message):
       FileHandle.standardError.write(Data("\(message)\n\n\(RecognitionArguments.usage)\n".utf8))
       exit(RecognitionExitStatus.arguments)
+    case .export(let id, let output):
+      exit(exportSaved(id: id, to: output))
     case .mixPlayback(let options):
       Task { @MainActor in exit(await PlaybackMixRunner.run(options)) }
       dispatchMain()
@@ -343,15 +331,92 @@ enum RecognitionCommandRunner {
     return microphoneFailure.map { ["microphone_failed: \(type(of: $0))"] } ?? []
   }
 
-  private static func fill(
+  static func fill(
     _ report: inout RecognitionReport, segments: [TranscriptSegment], audit: DiarizationAudit?
   ) {
+    report.fill(
+      segments: segments,
+      recognition: SavedRecognition(
+        segments: segments, audit: audit, models: report.models, hardware: report.hardware,
+        codeSha: report.codeSha,
+        codeDirty: report.codeDirty))
+  }
+
+  static func exportSaved(id: String, to path: String) -> Int32 {
+    guard let uuid = UUID(uuidString: id) else {
+      printError("The recording id is not a UUID: \(id)")
+      return RecognitionExitStatus.arguments
+    }
+    do {
+      guard let transcript = try RecordingDatabase.require().load(uuid) else {
+        printError("No recording with id \(id).")
+        return RecognitionExitStatus.processing
+      }
+      guard let report = RecognitionReport.saved(transcript, id: uuid) else {
+        printError(
+          "This recording has no saved recognition report (recorded by an older build, or the meeting was interrupted)."
+        )
+        return RecognitionExitStatus.processing
+      }
+      try write(report, to: path)
+      return RecognitionExitStatus.success
+    } catch {
+      printError(L10n.error(error))
+      return RecognitionExitStatus.processing
+    }
+  }
+}
+
+extension RecognitionReport {
+  mutating func fill(segments: [TranscriptSegment], recognition: SavedRecognition) {
+    self.segments = segments.map {
+      .init(
+        start: $0.start, end: $0.end, speaker: $0.speakerID, text: $0.text, channel: $0.channel)
+    }
+    fillRecognized(recognition)
+  }
+
+  static let meetingTimingKeys = [
+    "model_load", "total", "feed_and_decode", "finish_and_final_alignment", "asr", "diarization",
+    "alignment_and_review",
+  ]
+  static let fileTimingKeys = [
+    "model_load", "total", "recognize_total", "asr", "diarization", "alignment_and_review",
+    "voice_review_replays",
+  ]
+
+  mutating func markUnmeasuredTimings(mode: RecognitionMode = .meeting) {
+    for key in (mode == .file ? Self.fileTimingKeys : Self.meetingTimingKeys)
+    where timings[key] == nil {
+      timings[key] = .notInstrumented
+    }
+  }
+
+  fileprivate mutating func fillRecognized(_ recognition: SavedRecognition) {
+    words = recognition.words
+    diarizerTurns = recognition.diarizerTurns
+  }
+
+  static func saved(_ transcript: FileTranscript, id: UUID) -> RecognitionReport? {
+    guard let recognition = transcript.recognition, let segments = recognition.segments else {
+      return nil
+    }
+    let mode: RecognitionMode = recognition.mode == RecognitionMode.file.rawValue ? .file : .meeting
+    var report = RecognitionReport(
+      mode: mode.rawValue,
+      input: .init(path: "history:\(id.uuidString)", duration: transcript.duration))
+    report.codeSha = recognition.codeSha
+    report.codeDirty = recognition.codeDirty
+    report.hardware = recognition.hardware
+    report.models = recognition.models
+    report.markUnmeasuredTimings(mode: mode)
     report.segments = segments.map {
-      .init(start: $0.start, end: $0.end, speaker: $0.speakerID, text: $0.text)
+      .init(
+        start: $0.start, end: $0.end, speaker: $0.speaker, text: $0.text, channel: $0.channel)
     }
-    report.words = (audit?.words ?? []).map {
-      .init(text: $0.text, start: $0.start, end: $0.end, speaker: $0.assignedSpeaker)
-    }
+    report.fillRecognized(recognition)
+    report.warnings = recognition.warnings ?? []
+    return report
   }
 }
 

@@ -9,6 +9,7 @@ final class AppServices: ObservableObject {
   let speakerLinks = SpeakerLinksModel(service: AppServices.peopleService)
   private let newRecordingMatching = NewRecordingMatching(
     service: AppServices.peopleService, owner: AppServices.peopleService,
+    settle: { MeetingJournal.writer.sync {} },
     event: { DiagnosticLog.shared.event("speaker-match", $0, $1) },
     changed: {
       DispatchQueue.main.async {
@@ -112,11 +113,14 @@ final class AppServices: ObservableObject {
     let session = DictationSession(
       preferences: preferences, hotkeys: hotkeys, recognizer: recognizer,
       makeAudio: AudioCapture.init(onInterruption:),
-      workflow: DictationWorkflow(modes: modes, writer: { try RecordingDatabase.require() }),
+      workflow: DictationWorkflow(
+        modes: modes, writer: { try RecordingDatabase.require() },
+        journal: MeetingJournal(category: .dictation)),
       historySaved: history.didSaveHistory,
       historySaveFailed: { [history] in history.reportSaveFailure($0, category: .dictation) },
       matchSaved: { [newRecordingMatching] in newRecordingMatching.schedule($0, dictation: true) })
     session.ready = { [weak self] in self?.ready == true }
+    history.activeDictationID = { [weak session] in session?.recordID }
     return session
   }()
   lazy var files = FileTranscriptionSession(

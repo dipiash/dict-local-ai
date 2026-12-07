@@ -11,6 +11,13 @@ final class HistoryStore: ObservableObject {
   var draftID: UUID? { draft.id }
   var draftDocument: FileTranscript? { draft.document }
   var draftDirty: Bool { draft.isDirty }
+  private var draftLayoutHash: String?
+  @Published private var draftOutdated = false
+  var linkContext: SpeakerLinkContext? {
+    guard let id = draft.id, let layout = draftLayoutHash, !draftOutdated else { return nil }
+    return SpeakerLinkContext(recording: id, layoutHash: layout)
+  }
+  var activeDictationID: () -> UUID? = { nil }
   let audio: HistoryPlaybackController
   private var playbackStateSubscription: AnyCancellable?
 
@@ -28,6 +35,8 @@ final class HistoryStore: ObservableObject {
 
   private func openDraft(_ id: UUID?) {
     let document = id.flatMap { load($0) }
+    draftOutdated = false
+    draftLayoutHash = document.map { SpeakerLayout.hash(of: $0.segments) }
     draft = HistoryDraft(id: id, document: document)
     loadedDraftDocument = document
     loadedRecordSummary = entries.first { $0.id == id }
@@ -42,9 +51,22 @@ final class HistoryStore: ObservableObject {
       acceptNextRecordSummary = false
       return
     }
-    guard summary != loadedRecordSummary, !draft.isDirty else { return }
+    guard summary != loadedRecordSummary else { return }
+    guard !draft.isDirty else {
+      if recordContentUnchanged(id) {
+        self.loadedRecordSummary = summary
+      } else {
+        draftOutdated = true
+      }
+      return
+    }
     openDraft(id)
     DiagnosticLog.shared.event("history", "draft_refreshed", "reason=record_changed")
+  }
+
+  private func recordContentUnchanged(_ id: UUID) -> Bool {
+    guard let base = loadedDraftDocument, let stored = try? history.load(id) else { return false }
+    return stored == base
   }
 
   func renameDraftSpeaker(_ id: String, name: String) {
@@ -66,6 +88,10 @@ final class HistoryStore: ObservableObject {
       reload()
       DiagnosticLog.shared.event("history-ui", "draft_saved")
       return true
+    } catch let error as RecordingStorageError where error.kind == .conflict {
+      DiagnosticLog.shared.event("history", "draft_save_blocked", "reason=record_changed")
+      fail(.draft, L10n.text("history.record-changed-while-open"))
+      return false
     } catch {
       DiagnosticLog.shared.event("history", "update_failed", "error_type=\(type(of: error))")
       fail(.draft, L10n.text("history.could-not-save-changes", L10n.error(error)))
@@ -92,10 +118,8 @@ final class HistoryStore: ObservableObject {
   }
 
   private var historyLoadRevision = 0
-  // A successful reload clears its read error. Save and delete failures are tracked separately.
   private var historyReadFailure: String?
-  // Clear an operation's failure once that operation succeeds.
-  private enum FailureSource { case draft, save, delete, clear }
+  private enum FailureSource { case draft, save, delete, clear, rename }
   private var operationFailure: (source: FailureSource, message: String)?
 
   private func fail(_ source: FailureSource, _ message: String) {
@@ -158,7 +182,36 @@ final class HistoryStore: ObservableObject {
     }
   }
 
+  @discardableResult func rename(_ id: UUID, to title: String) -> Bool {
+    guard activeDictationID() != id else {
+      fail(.rename, L10n.text("history.dictation-recording-now"))
+      return false
+    }
+    do {
+      let stored = try history.rename(id, to: title)
+      clearActionFailure(.rename)
+      if let index = entries.firstIndex(where: { $0.id == id }) {
+        let old = entries[index]
+        entries[index] = RecordingSummary(
+          id: old.id, category: old.category, title: stored, createdAt: old.createdAt,
+          duration: old.duration, preview: old.preview, segmentCount: old.segmentCount,
+          complete: old.complete, interrupted: old.interrupted, updatedAt: Date())
+      }
+      reload()
+      DiagnosticLog.shared.event("history-ui", "record_renamed")
+      return true
+    } catch {
+      DiagnosticLog.shared.event("history", "rename_failed", "error_type=\(type(of: error))")
+      fail(.rename, L10n.text("history.could-not-rename", L10n.error(error)))
+      return false
+    }
+  }
+
   func delete(_ id: UUID) {
+    guard activeDictationID() != id else {
+      fail(.delete, L10n.text("history.dictation-recording-now"))
+      return
+    }
     do {
       try history.delete(id)
       clearActionFailure(.delete)
@@ -170,6 +223,10 @@ final class HistoryStore: ObservableObject {
   }
 
   func clear(category: RecordingCategory? = nil) {
+    guard activeDictationID() == nil || (category != nil && category != .dictation) else {
+      fail(.clear, L10n.text("history.dictation-recording-now"))
+      return
+    }
     do {
       try history.clear(category: category)
       clearActionFailure(.clear)

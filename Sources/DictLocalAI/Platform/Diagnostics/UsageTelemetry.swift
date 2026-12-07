@@ -16,7 +16,7 @@ enum UsageTelemetry {
     case copyTranscript, exportTXT, exportJSON, exportAudit
     case startMeeting, stopMeeting, confirmNewMeeting, cancelNewMeeting
     case saveEdits, refreshHistory, clearHistoryPrompt, clearHistoryConfirm
-    case deleteEntryPrompt, deleteEntryConfirm, selectEntry
+    case deleteEntryPrompt, deleteEntryConfirm, selectEntry, renameEntryPrompt, renameEntryConfirm
     case removeAllAudioPrompt, removeAllAudioConfirm
     case openLogs = "open_logs"
     case modelInstall, modelReinstall

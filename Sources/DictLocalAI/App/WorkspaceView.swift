@@ -144,8 +144,10 @@ struct WorkspaceView: View {
         case .settings: settings
         case .history:
           HistoryView(
-            store: controller.history, meeting: controller.meeting,
-            speakerLinks: controller.speakerLinks, voiceSamples: controller.historySamples)
+            store: controller.history, meeting: controller.meeting, dictation: controller.dictation
+          )
+          .environmentObject(controller.speakerLinks)
+          .environmentObject(controller.historySamples)
         case .about: about
         }
       }
