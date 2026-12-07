@@ -43,6 +43,8 @@ final class DictationSession: ObservableObject {
   var copyText: (String) -> Bool = { TextInsertion.copy($0) }
   var onShowPanel: () -> Void = {}
   var onHidePanel: () -> Void = {}
+  var onBlockedByFile: () -> Void = {}
+  var onRecordingStarted: () -> Void = {}
   var microphoneAuthorized: () -> Bool = { SystemPermissions.microphone == .authorized }
   var accessibilityGranted: () -> Bool = { SystemPermissions.accessibility }
   var onShowActionResult: () -> Void = {}
@@ -146,6 +148,7 @@ final class DictationSession: ObservableObject {
         "dictation", "start_rejected", "phase=\(phase) busy=\(busy.rawValue)")
       if preferences.enabled, phase.canStart, let key = Self.blockedDictationMessageKey(busy) {
         explainDictationBlock(L10n.text(key))
+        if busy == .file { onBlockedByFile() }
       }
       return
     }
@@ -243,6 +246,7 @@ final class DictationSession: ObservableObject {
         openRecording()
         allowInsertion = !pasteSuppressed
         phase = .recording
+        onRecordingStarted()
         onShowPanel()
         if pendingFinish { finish() }
       } catch {

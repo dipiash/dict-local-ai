@@ -28,6 +28,7 @@ enum UsageTelemetry {
     case selectMeetingSource, startHandsFree, openLastDictation, quit
     case manualCopy, dismissResult, openPrivacySettings, copyResultToEditor, clearScratchpad
     case retryDictation, cancelDictation, stopDictation
+    case cancelAllFiles
     case assignSpeaker, addSpeaker, clearSpeaker, confirmSpeakerName, commitTextEdit,
       toggleLaunchOnLogin
   }

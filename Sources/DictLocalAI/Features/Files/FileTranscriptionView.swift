@@ -5,12 +5,11 @@ struct FileTranscriptionView: View {
   @ObservedObject var controller: FileTranscriptionSession
   let speechReady: Bool
   let speakerModelsReady: Bool
-  @State private var confirmReplace = false
   @State private var confirmRetry = false
   @State private var mergeCandidateIndex: Int?
 
   private var hasReview: Bool {
-    !controller.running
+    !controller.selectedBusy
       && (!controller.reviewCandidates.isEmpty || !controller.splitCandidates.isEmpty)
   }
 
@@ -47,17 +46,6 @@ struct FileTranscriptionView: View {
         "files-ui", "page_appeared", "has_transcript=\(controller.transcript != nil)")
     }
     .onDisappear { DiagnosticLog.shared.event("files-ui", "page_disappeared") }
-    .confirmationDialog(L10n.text("files.replace-the-current-result"), isPresented: $confirmReplace)
-    {
-      Button(L10n.text("files.choose-another-file"), role: .destructive) {
-        UsageTelemetry.action(.files, .replaceFile)
-        controller.chooseFile()
-      }
-    } message: {
-      Text(
-        L10n.text("files.save-any-text-you-want")
-      )
-    }
     .confirmationDialog(
       L10n.text("files.confirm-these-segments-have-the"),
       isPresented: Binding(
@@ -103,7 +91,7 @@ struct FileTranscriptionView: View {
           Toggle(
             L10n.text("files.identify-speakers-across-the-full"), isOn: $controller.identifySpeakers
           )
-          .disabled(controller.running)
+          .disabled(controller.busy)
           .onChange(of: controller.identifySpeakers) { _, enabled in
             UsageTelemetry.action(.files, .toggleSpeakers, value: enabled)
           }
@@ -112,7 +100,7 @@ struct FileTranscriptionView: View {
               L10n.text("files.check-for-possible-speaker-merges"),
               isOn: $controller.compareChunks
             )
-            .disabled(controller.running)
+            .disabled(controller.busy)
             .onChange(of: controller.compareChunks) { _, enabled in
               UsageTelemetry.action(.files, .toggleSpeakerReview, value: enabled)
             }
@@ -128,25 +116,20 @@ struct FileTranscriptionView: View {
           HStack {
             Button(L10n.text("files.choose-file")) {
               UsageTelemetry.action(.files, .chooseFile)
-              if controller.transcript?.processedUntil ?? 0 > 0 {
-                confirmReplace = true
-              } else {
-                controller.chooseFile()
-              }
+              controller.chooseFiles()
             }
-            .disabled(
-              controller.running || !speechReady
-                || (controller.identifySpeakers && !speakerModelsReady))
-            if controller.running {
-              Button(L10n.text("menu.undo")) {
-                UsageTelemetry.action(.files, .cancelFile)
-                controller.cancel()
+            .disabled(!speechReady || (controller.identifySpeakers && !speakerModelsReady))
+            if controller.busy {
+              Button(L10n.text("files.cancel-all")) {
+                UsageTelemetry.action(.files, .cancelAllFiles)
+                controller.cancelAll()
               }
             }
           }
+          queueList
           Text(controller.message)
             .fixedSize(horizontal: false, vertical: true)
-          if controller.canRetry && !controller.running {
+          if controller.canRetry {
             Button(L10n.text("files.process-this-file-again-label")) {
               UsageTelemetry.action(.files, .retryFile)
               confirmRetry = true
@@ -161,14 +144,67 @@ struct FileTranscriptionView: View {
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
+  @ViewBuilder private var queueList: some View {
+    if !controller.items.isEmpty {
+      VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+        Divider()
+        ForEach(controller.items) { item in
+          queueRow(item)
+        }
+      }
+      .accessibilityIdentifier("file-queue")
+    }
+  }
+
+  private func queueRow(_ item: FileQueueItem) -> some View {
+    let selected = item.id == controller.selectedID
+    return VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
+      HStack {
+        Button {
+          controller.select(item.id)
+        } label: {
+          Text(item.name).lineLimit(1).truncationMode(.middle)
+            .fontWeight(selected ? .semibold : .regular)
+        }
+        .buttonStyle(.plain)
+        Spacer()
+        Text(Self.statusText(item.status)).font(AppStyle.caption)
+          .foregroundStyle(item.status == .failed ? .red : .secondary)
+        if item.isActive {
+          Button(L10n.text("menu.cancel")) {
+            UsageTelemetry.action(.files, .cancelFile)
+            controller.cancel(item.id)
+          }
+        }
+      }
+      if item.status == .running, let transcript = item.transcript, transcript.duration > 0 {
+        ProgressView(value: transcript.processedUntil, total: transcript.duration)
+      }
+      if let detail = item.detail {
+        Text(detail).font(AppStyle.caption).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
+  private static func statusText(_ status: FileQueueItem.Status) -> String {
+    switch status {
+    case .waiting: L10n.text("files.status-waiting")
+    case .running: L10n.text("files.status-running")
+    case .done: L10n.text("files.status-done")
+    case .failed: L10n.text("files.status-failed")
+    case .cancelled: L10n.text("files.status-cancelled")
+    }
+  }
+
   private func transcriptPane(_ transcript: FileTranscript, height: CGFloat) -> some View {
     GroupBox {
       VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
         Text(transcript.source).font(AppStyle.section).lineLimit(2)
-        if controller.running && transcript.duration == 0 { ProgressView() }
+        if controller.selectedRunning && transcript.duration == 0 { ProgressView() }
         if transcript.duration > 0 {
           ProgressView(value: transcript.processedUntil, total: transcript.duration)
-          if controller.running && transcript.processedUntil >= transcript.duration {
+          if controller.selectedRunning && transcript.processedUntil >= transcript.duration {
             ProgressView(L10n.text("files.identifying-speakers")).controlSize(.small)
           }
           Text(
@@ -185,7 +221,7 @@ struct FileTranscriptionView: View {
           }
         }
         TranscriptResultView(
-          transcript: transcript, usageScreen: .files, editable: !controller.running,
+          transcript: transcript, usageScreen: .files, editable: !controller.selectedBusy,
           rename: { controller.renameSpeaker($0, name: $1) },
           assignSpeaker: { controller.assignSpeaker($0, $1) },
           addSpeaker: { controller.addSpeaker($0) }
@@ -201,7 +237,7 @@ struct FileTranscriptionView: View {
   }
 
   @ViewBuilder private var reviewPanels: some View {
-    if !controller.reviewCandidates.isEmpty && !controller.running {
+    if !controller.reviewCandidates.isEmpty && !controller.selectedBusy {
       GroupBox(L10n.text("files.review-speaker-changes")) {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
           ForEach(controller.reviewCandidates.indices, id: \.self) { index in
@@ -222,7 +258,7 @@ struct FileTranscriptionView: View {
         }
       }
     }
-    if !controller.splitCandidates.isEmpty && !controller.running {
+    if !controller.splitCandidates.isEmpty && !controller.selectedBusy {
       GroupBox(L10n.text("files.one-speaker-may-have-been")) {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
           ForEach(controller.splitCandidates.indices, id: \.self) { index in
@@ -257,7 +293,7 @@ struct FileTranscriptionView: View {
     VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
       Divider()
       TranscriptActionBar(
-        enabled: !controller.running && (controller.transcript?.processedUntil ?? 0) > 0,
+        enabled: !controller.selectedBusy && (controller.transcript?.processedUntil ?? 0) > 0,
         copy: {
           UsageTelemetry.action(.files, .copyTranscript)
           if let transcript = controller.transcript { TextInsertion.copy(transcript.plainText) }
@@ -270,7 +306,7 @@ struct FileTranscriptionView: View {
           UsageTelemetry.action(.files, .exportJSON)
           controller.save("json")
         },
-        exportAudit: controller.audit == nil || controller.running
+        exportAudit: controller.audit == nil || controller.selectedBusy
           ? nil
           : {
             UsageTelemetry.action(.files, .exportAudit)

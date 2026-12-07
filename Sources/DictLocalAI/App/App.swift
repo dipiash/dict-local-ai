@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   private var workspaceWindow: NSWindow?
   private var quitConfirmation: NSAlert?
   private var quitConfirmationPending = false
+  private var shutdownStarted = false
   private var historyCloseConfirmation: NSAlert?
   private var subscriptions = Set<AnyCancellable>()
   private var permissionRefreshTimer: Timer?
@@ -164,9 +165,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     return true
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    if quitConfirmationPending { return .terminateLater }
+    if quitConfirmationPending || shutdownStarted { return .terminateLater }
     let policy = QuitConfirmationPolicy(
-      fileRunning: controller.files.running,
+      fileRunning: controller.files.busy,
       fileUnsaved: controller.files.unsaved,
       meetingRunning: controller.meeting.running,
       meetingUnsaved: controller.meeting.unsaved,
@@ -174,10 +175,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         || controller.dictation.phase == .processing)
     guard let section = controller.history.draftDirty ? .history : policy.preferredSection else {
       DiagnosticLog.shared.event("app", "quit_without_confirmation")
-      return .terminateNow
+      shutdownThenReply(to: sender)
+      return .terminateLater
     }
 
-    // Wait for the menu to close before showing the quit sheet.
     quitConfirmationPending = true
     DiagnosticLog.shared.event(
       "app", "quit_confirmation_required", "section=\(section.rawValue)")
@@ -234,13 +235,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       }
       DiagnosticLog.shared.event(
         "app", confirmed ? "quit_confirmation_accepted" : "quit_confirmation_cancelled")
-      application?.reply(toApplicationShouldTerminate: confirmed)
+      if confirmed {
+        self.shutdownThenReply(to: application)
+      } else {
+        application?.reply(toApplicationShouldTerminate: false)
+      }
     }
+  }
+
+  private func shutdownThenReply(to application: NSApplication?) {
+    shutdownStarted = true
+    DiagnosticLog.shared.event("app", "shutdown_begin")
+    let began = ProcessInfo.processInfo.systemUptime
+    controller.prepareShutdown()
+    let files = controller.files
+    let filesSaved = files.shutdownGate
+    QuitCompletionWaiter.run(
+      work: {
+        AppServices.finishShutdown(afterFiles: filesSaved, abandon: { files.abandonSave() })
+      },
+      completion: { timedOut in
+        let millis = Int((ProcessInfo.processInfo.systemUptime - began) * 1_000)
+        DiagnosticLog.shared.event(
+          "app", timedOut ? "shutdown_timeout" : "shutdown_end", "ms=\(millis)")
+        application?.reply(toApplicationShouldTerminate: true)
+      })
   }
   func applicationWillTerminate(_ notification: Notification) {
     permissionRefreshTimer?.invalidate()
     historyRefreshTimer?.invalidate()
     DiagnosticLog.shared.event("app", "terminate")
+    guard !shutdownStarted else { return }
     DiagnosticLog.shared.event("app", "shutdown_begin")
     let began = ProcessInfo.processInfo.systemUptime
     controller.shutdown()

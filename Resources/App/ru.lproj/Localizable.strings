@@ -43,7 +43,7 @@
 "dictation.listening" = "Слушаю…";
 "dictation.no-speech-detected" = "Речь не обнаружена.";
 "dictation.busy-meeting" = "Идёт встреча, диктовка недоступна.";
-"dictation.busy-file" = "Идёт расшифровка файла, диктовка недоступна.";
+"dictation.busy-file" = "Диктовка станет доступна после текущего файла.";
 "dictation.paste-requested-check-the-target" = "Команда вставки отправлена. Проверьте поле; текст доступен в меню приложения.";
 "dictation.preparing-to-record" = "Подготавливаем запись…";
 "dictation.process-again" = "Повторить обработку";
@@ -75,7 +75,7 @@
 "files.check-for-possible-speaker-merges" = "Проверять возможные объединения и разделения голосов";
 "files.choose-an-audio-recording-up" = "Выберите аудиозапись длительностью до трёх часов.";
 "files.choose-another-file" = "Выбрать другой файл";
-"files.choose-file" = "Выбрать файл…";
+"files.choose-file" = "Выбрать файлы…";
 "files.comparison-windows" = "%1$@–%2$@ · независимых окон: %3$@";
 "files.confirm-these-segments-have-the" = "Подтвердить, что это один голос?";
 "files.could-not-identify-speakers-you" = "Не удалось определить спикеров: %@ Текст распознан и доступен для сохранения без спикеров. Можно повторить обработку.";
@@ -549,3 +549,11 @@
 "audio.the-video-is-protected" = "Видео защищено, его нельзя расшифровать.";
 "settings.show-live-preview" = "Показывать текст во время диктовки";
 "settings.show-live-preview-hint" = "Панель записи серым показывает последние слова, пока вы говорите. В ваше приложение ничего не печатается до остановки, итоговый текст не меняется.";
+"files.cancel-all" = "Отменить все";
+"files.status-cancelled" = "Отменён";
+"files.status-done" = "Готово";
+"files.status-failed" = "Ошибка";
+"files.status-running" = "Идёт";
+"files.status-waiting" = "Ждёт";
+"files.waiting-for-dictation" = "Очередь ждёт 15 секунд, чтобы вы могли начать диктовку.";
+"files.waiting-for-the-recording" = "Очередь продолжится после конца текущей записи.";

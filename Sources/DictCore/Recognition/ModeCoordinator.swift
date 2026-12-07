@@ -8,7 +8,8 @@ public final class ModeCoordinator {
     private let id = UUID()
     fileprivate init(mode: Mode) { self.mode = mode }
   }
-  private var lease: Lease?
+  private var lease: Lease? { didSet { if lease != oldValue { didChange?() } } }
+  public var didChange: (@MainActor () -> Void)?
   public var active: Mode? { lease?.mode }
   public init() {}
   public func acquire(_ mode: Mode) -> Lease? {

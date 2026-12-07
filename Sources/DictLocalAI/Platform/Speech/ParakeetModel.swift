@@ -341,12 +341,9 @@ final class RecognitionService {
         "audio_seconds=\(duration) wall_seconds=\(ProcessInfo.processInfo.systemUptime - pipelineStarted) voice_review=false"
       )
       DiagnosticLog.shared.event("file", "asr_only", "tokens=\(recognized.count)")
-      return FileRecognitionOutput(
-        segments: aligner.align(
-          tokens: recognized, turns: [], duration: reader.duration,
-          useSpeakers: false),
-        diarizationMethod: "asr-only", audit: nil, asrWarnings: asrWarnings,
-        splitCandidates: [])
+      return FileRecognitionOutput.withoutSpeakers(
+        tokens: recognized, duration: reader.duration,
+        method: FileRecognitionOutput.asrOnlyMethod, warnings: asrWarnings)
     }
 
     guard let nemotronModels else {
@@ -365,7 +362,8 @@ final class RecognitionService {
     } catch {
       if session.cancelled || error is CancellationError { throw CancellationError() }
       DiagnosticLog.shared.event("nemotron3", "full_run_failed", "error=\(type(of: error))")
-      throw AppFailure("recognition.nemotron-3-could-not-finish", L10n.error(error))
+      return FileRecognitionOutput.speakerSearchFailed(
+        tokens: recognized, duration: reader.duration, warnings: asrWarnings)
     }
     let turns = full.turns
     DiagnosticLog.shared.event(
@@ -547,5 +545,15 @@ final class RecognitionService {
       segments: aligned.segments,
       diarizationMethod: NemotronFileDiarizer.method, audit: audit,
       asrWarnings: asrWarnings, splitCandidates: possibleSplits)
+  }
+}
+
+extension FileRecognitionOutput {
+  static func speakerSearchFailed(
+    tokens: [RecognizedToken], duration: Double, warnings: [String]
+  ) -> FileRecognitionOutput {
+    withoutSpeakers(
+      tokens: tokens, duration: duration, method: diarizationFailedMethod,
+      warnings: warnings + [L10n.text("recognition.speaker-search-failed")])
   }
 }

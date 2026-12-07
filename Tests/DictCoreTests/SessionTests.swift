@@ -4,6 +4,16 @@ import XCTest
 
 @MainActor
 final class SessionTests: XCTestCase {
+  func testTheActiveModeChangeIsReportedWhenItStartsAndEnds() throws {
+    let coordinator = ModeCoordinator()
+    var seen: [Bool] = []
+    coordinator.didChange = { seen.append(coordinator.active != nil) }
+    let lease = try XCTUnwrap(coordinator.acquire(.dictation))
+    XCTAssertNil(coordinator.acquire(.file))
+    coordinator.release(lease)
+    XCTAssertEqual(seen, [true, false])
+  }
+
   @MainActor
   func testModesExcludeEachOtherUntilCompletion() async throws {
     let coordinator = ModeCoordinator()
