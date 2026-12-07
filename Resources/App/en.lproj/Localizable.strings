@@ -478,6 +478,10 @@
 "people.import-title" = "Voice sample: %@";
 "people.import-prompt" = "Select one or more m4a, wav or mp3 files containing only this person’s voice. Each file should contain 8–60 seconds of clear speech.";
 "people.import-choose" = "Choose files";
+"people.range-hint" = "Set an optional audio interval in seconds (maximum 60 seconds), or leave both fields blank to use the whole file.";
+"people.range-start" = "Start (seconds)";
+"people.range-end" = "End (seconds)";
+"people.range-invalid" = "Choose a valid interval inside the file that is no longer than 60 seconds.";
 "people.import-check" = "Check and save";
 "people.import-close" = "Close";
 "people.import-file-saved" = "%@: sample saved.";
@@ -485,10 +489,6 @@
 "people.error-impact-changed" = "The affected record count has changed. Review the updated count and confirm again.";
 "people.error-same-profile" = "Choose two different profiles to merge.";
 "people.error-delete-incomplete" = "Deletion is unfinished and will resume when you reopen this screen.";
-"people.range-hint" = "Set an optional audio interval in seconds (maximum 60 seconds), or leave both fields blank to use the whole file.";
-"people.range-start" = "Start (seconds)";
-"people.range-end" = "End (seconds)";
-"people.range-invalid" = "Choose a valid interval inside the file that is no longer than 60 seconds.";
 "people.rematch-section" = "Names in history";
 "people.auto-name-section" = "Speaker names";
 "people.auto-name" = "Name speakers automatically";

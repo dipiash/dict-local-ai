@@ -31,6 +31,59 @@ class ArchitectureContracts(unittest.TestCase):
                 imports = set(re.findall(r"(?m)^\s*import\s+(\w+)", source))
                 self.assertLessEqual(imports, modules, str(path))
 
+    def test_meeting_audio_reaches_the_pipeline_only_through_the_route(self):
+
+        for path, source in swift_sources(MAC):
+            if path.name == "MeetingAudioRoute.swift":
+                continue
+            self.assertNotRegex(source, r"\bpipeline\.append\(samples", str(path))
+        for name in ("Features/Meetings/MeetingSession.swift", "Platform/Audio/MeetingFileReplay.swift"):
+            self.assertIn("MeetingAudioRoute(", (MAC / name).read_text(), name)
+
+        cli = (MAC / "App/RecognitionCLI.swift").read_text()
+        self.assertIn("MeetingFileReplay.run(", cli)
+        self.assertIn("MeetingTracks.make(", cli)
+        self.assertIn("MeetingTracks.make(", (MAC / "Features/Meetings/MeetingSession.swift").read_text())
+
+    def test_voice_storage_is_wired_into_the_app_only_through_the_people_service(self):
+
+        pattern = (r"\b(?:PeopleStore|PeopleDirectory|VoiceDataCoordinator|VoiceKeyProvider|"
+                   r"InMemoryVoiceKeyProvider|VoiceKeyScope|speaker_assignments|purge_log)\b")
+
+        allowed = {"AESGCMVoiceSampleSealer.swift", "PeopleService.swift", "LoginKeychainVoiceKeyProvider.swift",
+                   "HistoryReidentification.swift"}
+        for path, source in swift_sources(MAC):
+            if path.name in allowed:
+                continue
+            self.assertNotRegex(source, pattern, str(path))
+
+    def test_people_screen_is_a_settings_tab_and_not_a_workspace_section(self):
+
+        router = (SOURCES / "DictCore/Navigation/AppRouter.swift").read_text()
+        match = re.search(r"enum WorkspaceSection[^{]*\{\s*((?:case [^\n]+\n\s*)+)", router)
+        self.assertIsNotNone(match)
+        cases = set(re.findall(r"\w+", match.group(1).replace("case", " ")))
+        self.assertEqual(cases, {"dictation", "files", "meeting", "history", "settings", "about"})
+        views = (MAC / "App/WorkspaceView.swift").read_text()
+        self.assertIn("case .people:\n          PeopleView(\n            model: controller.people, sampleImport: controller.sampleImport,", views)
+        self.assertNotIn("People", (MAC / "App/App.swift").read_text())
+
+    def test_people_folder_is_not_created_at_start_or_by_reading(self):
+
+        services = (MAC / "App/AppServices.swift").read_text()
+        self.assertNotIn("VoiceDataCoordinator", services)
+        self.assertNotIn("people()", services)
+        service = (MAC / "Platform/Storage/PeopleService.swift").read_text()
+        live = service[service.index("static func live()"):service.index("private func coordinator()")]
+        for token in ("createDirectory", "prepare(", "PeopleStore(", ".people()", "createPerson",
+                      "VoiceDataCoordinator(", "existingPeople", "load()", "coordinator()"):
+            self.assertNotIn(token, live, f"live() must only build the service: {token}")
+        load = service[service.index("  func load() throws -> [PersonEntry] {"):service.index("  func create(name: String, isSelf: Bool) throws {")]
+
+        self.assertLess(load.index("unfinishedPurges"), load.index("existingPeople()"))
+        self.assertNotIn("coordinator.people()", load)
+        self.assertNotIn("createPerson", load)
+
     def test_application_workflows_depend_on_ports_and_domain_only(self):
         application = SOURCES / "DictApplication"
         workflows = {

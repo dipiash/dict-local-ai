@@ -42,6 +42,23 @@ final class DictationCompletionTests: XCTestCase {
   }
 
   @MainActor
+  func testReplacementTextIsPastedWhileHistoryKeepsTheRecognizedText() async throws {
+    let completion = try XCTUnwrap(DictationCompletion(transcript: transcript, duration: 3))
+    let writer = TestRecordingWriter()
+    let workflow = DictationWorkflow(modes: ModeCoordinator(), writer: { writer })
+    let (delivery, _) = workflow.finish(
+      completion, saveHistory: true, insertText: "Changed by a hook.",
+      insert: { text in
+        XCTAssertEqual(text, "Changed by a hook.")
+        return .inserted
+      },
+      copy: { _ in false })
+    XCTAssertEqual(delivery, .inserted)
+    let saved = writer.saved.withLock { $0 }
+    XCTAssertEqual(saved?.segments.map(\.text), ["First.", "Second."])
+  }
+
+  @MainActor
   func testUnavailableTargetFallsBackToEditorThenClipboard() async throws {
     let completion = try XCTUnwrap(DictationCompletion(transcript: transcript, duration: 3))
     let workflow = DictationWorkflow(
@@ -95,5 +112,19 @@ private final class TestRecordingWriter: RecordingWriter {
     XCTAssertEqual(category, .dictation)
     saved.withLock { $0 = transcript }
     return id
+  }
+}
+
+final class DictationLimitTests: XCTestCase {
+  @MainActor
+  func testDictationRunsUpToThreeHours() async {
+    let workflow = DictationWorkflow(modes: ModeCoordinator(), writer: { TestRecordingWriter() })
+    let hour = 3_600
+    XCTAssertEqual(DictationWorkflow.maximumSeconds, 3 * hour)
+    XCTAssertEqual(AudioWindow.maximumSamples, 3 * hour * 16_000)
+    XCTAssertFalse(workflow.shouldFinish(elapsed: 30 * 60, sampleCount: 30 * 60 * 16_000))
+    XCTAssertFalse(workflow.shouldFinish(elapsed: 3 * hour - 1, sampleCount: 0))
+    XCTAssertTrue(workflow.shouldFinish(elapsed: 3 * hour, sampleCount: 0))
+    XCTAssertTrue(workflow.shouldFinish(elapsed: 0, sampleCount: 3 * hour * 16_000))
   }
 }

@@ -27,7 +27,8 @@ if [[ ${1:-} == --purge ]]; then
     /bin/rm -rf "$HOME/Library/Application Support/Dict Local AI"
     /bin/rm -rf "$HOME/Library/Logs/Dict Local AI"
     /usr/bin/defaults delete app.dictlocalai.desktop 2>/dev/null || true
-    echo 'Removed the app, TCC grants and user data.'
+    bash "$(dirname "$0")/purge-voice-key.sh" 'Dict Local AI voice key' || exit 1
+    echo 'Removed the app, TCC grants, user data and the voice key.'
 else
     echo 'Removed the app and its TCC grants. Models, history and preferences were preserved.'
 fi
