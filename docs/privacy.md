@@ -1,7 +1,17 @@
-# Privacy
+# Privacy and local data
 
-Speech inference and diarization run locally. Model installation contacts Hugging Face; source builds fetch dependencies and build tooling. There is no application telemetry service. Diagnostic events are written locally and may include metadata, errors and operational details. They are not designed for public upload without review.
+Speech recognition and diarization run on the Mac. Model installation contacts Hugging Face; source builds retrieve dependencies and development tools. There is no application telemetry service. Local diagnostic logs can contain operational metadata and errors; review them before sharing. The support-bundle command creates an allowlisted, redacted preview and requires confirmation before packaging.
 
-Runtime data lives under `~/Library/Application Support/Dict Local AI/` (models, receipts, SQLite history and history audio in `Audio/`), `~/Library/Logs/Dict Local AI/` (local logs), and macOS preferences. When history is on, the app keeps the audio of each dictation, meeting and imported file as mono 16 kHz Apple Lossless next to the history. The audio is deleted together with its record. Original imported audio files and explicitly exported transcripts are user-controlled. History text and audio are kept for 30 days; inspect Storage settings to change history behavior. Logs are separate from history. Clipboard fallback places recognized text in the system pasteboard; other authorized apps or system clipboard features may access it.
+## Storage and permissions
 
-Permissions: microphone for dictation, Accessibility for system-wide shortcuts and insertion, system audio for meeting capture. No screen image capture is required. macOS controls grants. Deleting history is not a secure disk-erasure guarantee. Ordinary updating does not reset permissions or delete runtime data. Only use the explicit purge flow when you intend to erase app-owned data.
+Application data is under `~/Library/Application Support/Dict Local AI/`, logs are under `~/Library/Logs/Dict Local AI/`, and preferences use macOS storage. History may contain text and mono 16 kHz Apple Lossless audio from dictation, meetings and imported files. History text and audio are retained for 30 days by default; review Storage settings for retention and audio options. Deleting a record removes its app-owned audio; imported source files and explicit exports remain under user control. Logs have separate storage. Clipboard fallback places recognized text in the system pasteboard, which other authorized applications or system clipboard features may access.
+
+Dictation uses microphone permission; system-wide shortcuts and insertion use Accessibility; meetings use system-audio permission. Screen image capture is not required. Normal updates preserve user data and permission grants. Explicit purge is destructive and requires confirmation. Deletion does not guarantee immediate physical erasure from SSDs, snapshots, journals or external backups.
+
+## Voice profiles
+
+Voice profile samples store encrypted voice embeddings with consent and source metadata. Names and sample metadata (including consent, source, duration and timestamps) are unencrypted. The storage layer has no separate copy of the source audio or its original path.
+
+The `People/` directory is separate from transcript history. Voice embeddings use AES-256-GCM; the key is stored in the user's login Keychain, not in the data directory or synced to iCloud. The application retrieves it through Apple's `/usr/bin/security` utility. This is not process-level isolation: another process with equivalent user access may be able to retrieve the key without prompting. Administrator access, pre-existing copies and Keychain backup/restore behavior are outside this protection. Time Machine excludes `People/`; restoring a Mac may require enrollment again.
+
+Deleting a profile, revoking an enrollment sample or deleting all voice data removes associated stored vectors and links according to the selected operation. Earlier exports, History audio, APFS snapshots and backups may remain. Fingerprints, profile IDs and matching scores are excluded from diagnostic exports. See [ADR: local voice profiles](adr/0004-voice-profiles-privacy-and-storage.md).

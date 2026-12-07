@@ -163,14 +163,20 @@ final class SecureInputTests: IsolatedTestCase {
   func testHandsFreeAfterHoldIsNotFinishedBySecureInput() async {
     let log = ActionLog()
     let decider = ShortcutStateMachine(holdDelay: 0.02, toggleDelay: 0.02)
-    decider.setActionHandler { log.add($0) }
+    let started = expectation(description: "hold starts")
+    let toggled = expectation(description: "hands-free starts")
+    decider.setActionHandler { action in
+      log.add(action)
+      if action == .start { started.fulfill() }
+      if action == .toggle { toggled.fulfill() }
+    }
     decider.configure { $0.hold = Shortcut(key: 63, modifiers: 0, label: "Fn") }
     _ = decider.handle(
       ShortcutEvent(type: .flagsChanged, key: 63, flags: .maskSecondaryFn, isRepeat: false))
-    try? await Task.sleep(nanoseconds: 150_000_000)
+    await fulfillment(of: [started], timeout: 5)
     _ = decider.handle(
       ShortcutEvent(type: .keyDown, key: 49, flags: .maskSecondaryFn, isRepeat: false))
-    try? await Task.sleep(nanoseconds: 150_000_000)
+    await fulfillment(of: [toggled], timeout: 5)
     XCTAssertEqual(log.all, [.start, .toggle])
     decider.releaseHidden()
     XCTAssertEqual(log.all, [.start, .toggle], "hands-free recording must stay open")
