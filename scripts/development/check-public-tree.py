@@ -19,6 +19,7 @@ blocked_suffixes = {".pyc", ".pyo", ".dmg", ".app", ".zip", ".key", ".p8", ".p12
                     ".mlpackage", ".mlmodelc", ".safetensors", ".pt", ".pth", ".onnx",
                     ".gguf", ".nemo", ".mobileprovision", ".provisionprofile", ".xcarchive", ".dsym", ".tar.gz"}
 allowed_benchmarks = {"benchmarks/readme.md", "benchmarks/references.json"}
+public_schema_sources = {'scripts/evaluation/quality/corpus_manifest.py'}
 private_review = re.compile(r"(?:^|[-_. ])(?:handoff|manifest|private[-_. ]review(?:[-_. ]kit)?|independent[-_. ]review|"
                             r"public[-_. ]checklist|public[-_. ]preparation[-_. ]prompt)(?:[-_. (]|$)")
 pinned_assets = {
@@ -51,7 +52,7 @@ for metadata, raw_path in entries:
             continue
     if (mode not in (b"100644", b"100755") or stage != b"0" or name in seen
             or blocked_dirs.intersection(path.parts)
-            or private_review.search(path.name)
+            or (private_review.search(path.name) and original not in public_schema_sources)
             or any(part.startswith(".venv") or part.lower().endswith(tuple(blocked_suffixes))
                    for part in path.parts)
             or path.name.startswith('.env') and path.name != '.env.example'
