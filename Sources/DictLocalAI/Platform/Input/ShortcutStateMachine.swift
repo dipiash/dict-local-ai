@@ -51,6 +51,8 @@ final class ShortcutStateMachine: @unchecked Sendable {
   private let lock = NSLock()
   private let timers = DispatchQueue(label: "app.dictlocalai.hotkeys.timers")
   private var emitter: @Sendable (ShortcutAction) -> Void = { _ in }
+  private var queuedEmitter: (@Sendable (ShortcutAction, Int?) -> Void)?
+  private var pendingActivations: Set<Int> = []
   private var config = ShortcutConfiguration()
   private var holdTimerToken: Int?
   private var toggleTimerToken: Int?
@@ -74,9 +76,31 @@ final class ShortcutStateMachine: @unchecked Sendable {
     lock.unlock()
   }
 
+  func setQueuedActionHandler(_ handler: @escaping @Sendable (ShortcutAction, Int?) -> Void) {
+    lock.lock()
+    queuedEmitter = handler
+    lock.unlock()
+  }
+
+  func acceptQueuedActivation(_ token: Int) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return pendingActivations.remove(token) != nil
+  }
+
   /// Queue the action without running app code while holding the lock.
   private func sendActionWhileLocked(_ action: ShortcutAction) {
-    emitter(action)
+    if let queuedEmitter {
+      if action == .start || action == .toggle {
+        let token = nextTimerToken()
+        pendingActivations.insert(token)
+        queuedEmitter(action, token)
+      } else {
+        queuedEmitter(action, nil)
+      }
+    } else {
+      emitter(action)
+    }
   }
 
   func configure(_ change: (inout ShortcutConfiguration) -> Void) {
@@ -125,6 +149,7 @@ final class ShortcutStateMachine: @unchecked Sendable {
   }
 
   private func clearStateWhileLocked() {
+    pendingActivations.removeAll()
     holdTimerToken = nil
     toggleTimerToken = nil
     toggleKeyDown = nil
@@ -147,6 +172,7 @@ final class ShortcutStateMachine: @unchecked Sendable {
     var key = event.key
     if key == 53, type == .keyDown,
       config.busy || started || holdTimerToken != nil || toggleTimerToken != nil
+        || !pendingActivations.isEmpty
     {
       clearStateWhileLocked()
       actions.append(.cancel)

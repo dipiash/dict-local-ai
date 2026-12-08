@@ -252,7 +252,8 @@ public struct OfflineTranscriptAligner: Sendable {
         after <= settings.bridgeMaxPauseSeconds + eps,
         max(before, after) >= settings.bridgeMinPauseSeconds - eps
       else { continue }
-      for index in piece where words[index].speaker == nil {
+      for index in piece
+      where words[index].speaker == nil && words[index].reason != "ambiguous_overlap" {
         words[index].speaker = speaker
         words[index].reason = Self.bridgedReason
       }
@@ -267,12 +268,15 @@ public struct OfflineTranscriptAligner: Sendable {
       guard previous.speaker != nil, previous.speaker == next.speaker,
         next.start - previous.end < 1.5
       else { continue }
-      if words[index].speaker == nil || words[index].confidence < 0.6 {
+      if words[index].reason != "ambiguous_overlap",
+        words[index].speaker == nil || words[index].confidence < 0.6
+      {
         words[index].speaker = previous.speaker
         words[index].reason = "bridged_same_speaker"
       }
     }
-    for index in words.indices where words[index].speaker == nil {
+    for index in words.indices
+    where words[index].speaker == nil && words[index].reason != "ambiguous_overlap" {
       let left = index > 0 ? words[index - 1] : nil
       let right = index + 1 < words.count ? words[index + 1] : nil
       if let left, left.speaker != nil, left.confidence >= 0.9,

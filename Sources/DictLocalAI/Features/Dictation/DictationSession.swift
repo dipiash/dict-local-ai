@@ -763,6 +763,10 @@ final class DictationSession: ObservableObject {
     }
   }
   func prepareShutdown() {
+    if phase == .interrupted {
+      recordID = nil
+      recording = nil
+    }
     cancel()
     timer?.invalidate()
     hotkeys.shutdown()

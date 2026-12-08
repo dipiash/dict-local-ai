@@ -75,6 +75,20 @@ final class HistoryAudioRetentionTests: XCTestCase {
     XCTAssertTrue(exists("in-progress.m4a"))
   }
 
+  func testClearingHistoryPreservesActiveAgedOrphanAudio() throws {
+    let active = audio.appendingPathComponent("active.m4a")
+    FileManager.default.createFile(atPath: active.path, contents: Data([1]))
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date().addingTimeInterval(-3_600)], ofItemAtPath: active.path)
+    let storage = try RecordingStore(
+      url: folder.appendingPathComponent("recordings.sqlite3"), audioDirectory: audio,
+      activeAudio: { ["active.m4a"] })
+
+    try storage.deleteAll(category: nil)
+
+    XCTAssertTrue(exists("active.m4a"))
+  }
+
   func testPruningRemovesExpiredAndAgedOrphanAudio() throws {
     let store = try store()
     let now = Date()

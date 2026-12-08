@@ -24,7 +24,7 @@ struct RecordingView: View {
             .easeOut(duration: 0.15), value: controller.level)
           Text(String(format: "%02d:%02d", controller.elapsed / 60, controller.elapsed % 60))
             .monospacedDigit()
-          if controller.elapsed >= 29 * 60 {
+          if controller.elapsed >= DictationWorkflow.maximumSeconds - 60 {
             Text(L10n.text("recording.less-than-a-minute-left")).font(AppStyle.caption)
               .foregroundStyle(.orange)
           }

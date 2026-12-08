@@ -15,6 +15,8 @@ final class MeetingTracks {
     var resolving: Task<Void, Never>?
     var ownerSimilarity: [String: Double] = [:]
     var microphoneFailure: Error?
+    var waitingForOwnVoice = false
+    var pendingFinal: (@MainActor () -> Void)?
   }
 
   let system: any MeetingRecognizingPipeline
@@ -46,6 +48,7 @@ final class MeetingTracks {
     onPartial: @escaping Partial = { _ in }
   ) async throws -> MeetingTracks {
     let merge = Merge()
+    merge.waitingForOwnVoice = makeOwnVoice != nil
     let system = try await makeSystem(
       { segments, until in
         onUpdate(segments, until)
@@ -53,17 +56,24 @@ final class MeetingTracks {
         if !ready.isEmpty { onUpdate(ready, until) }
       }, onFailure,
       { segments, audit in
-        merge.finalized = true
-        let plan = merge.merger.beginFinal(system: segments)
-        if let result = plan.immediate() {
-          merge.ownerSimilarity = result.ownerSimilarity
-          onFinalize(result.segments, audit)
-          return
+        let publish: @MainActor () -> Void = {
+          merge.finalized = true
+          let plan = merge.merger.beginFinal(system: segments)
+          if let result = plan.immediate() {
+            merge.ownerSimilarity = result.ownerSimilarity
+            onFinalize(result.segments, audit)
+            return
+          }
+          merge.resolving = Task { @MainActor in
+            let result = await plan.resolve()
+            merge.ownerSimilarity = result.ownerSimilarity
+            onFinalize(result.segments, audit)
+          }
         }
-        merge.resolving = Task { @MainActor in
-          let result = await plan.resolve()
-          merge.ownerSimilarity = result.ownerSimilarity
-          onFinalize(result.segments, audit)
+        if merge.waitingForOwnVoice {
+          merge.pendingFinal = publish
+        } else {
+          publish()
         }
       })
     guard let makeOwnVoice else {
@@ -113,6 +123,10 @@ final class MeetingTracks {
     let merge = merge
     let onPartial = onPartial
     ownVoice.finish { _ in
+      merge.waitingForOwnVoice = false
+      let pendingFinal = merge.pendingFinal
+      merge.pendingFinal = nil
+      pendingFinal?()
       system.finish { result in
         if case .failure = result, !merge.finalized {
           merge.finalized = true

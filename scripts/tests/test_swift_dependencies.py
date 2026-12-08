@@ -41,6 +41,17 @@ class SwiftDependencyTests(unittest.TestCase):
 
         self.assertIsNone(dependencies.find_cycle(dependencies.graph_for(self.source)))
 
+    def test_detects_dependencies_inside_string_interpolations(self):
+        self.write("App/Host.swift", "struct Host { let view: FeatureView }")
+        self.write(
+            "Features/Example/View.swift",
+            r'struct FeatureView { let hint = "Host: \(Host.label)" }',
+        )
+        self.assertEqual(
+            dependencies.find_cycle(dependencies.graph_for(self.source)),
+            ["App", "Features/Example", "App"],
+        )
+
     def test_finds_indirect_cycle(self):
         self.write("Features/One/One.swift", "struct One { let two: Two }")
         self.write("Features/Two/Two.swift", "struct Two { let three: Three }")

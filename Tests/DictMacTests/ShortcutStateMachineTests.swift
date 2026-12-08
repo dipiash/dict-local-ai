@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 import XCTest
 
 @testable import DictLocalAI
@@ -70,6 +71,44 @@ final class ShortcutStateMachineTests: IsolatedTestCase {
     decider.configure { $0.busy = true }
     XCTAssertTrue(decider.handle(key(.keyDown, 53)))
     XCTAssertEqual(actions.all, [.cancel])
+  }
+
+  func testEscapeCancelsAToggleQueuedForDelivery() async throws {
+    let decider = ShortcutStateMachine(holdDelay: 0.02, toggleDelay: 0.02)
+    let queued = expectation(description: "toggle queued")
+    let token = Mutex<Int?>(nil)
+    decider.setQueuedActionHandler { action, value in
+      if action == .toggle {
+        token.withLock { $0 = value }
+        queued.fulfill()
+      }
+    }
+    decider.configure { $0.toggle = self.controlSpace }
+    XCTAssertTrue(decider.handle(key(.keyDown, 49, .maskControl)))
+    await fulfillment(of: [queued], timeout: 5)
+    let captured = try XCTUnwrap(token.withLock { $0 })
+
+    XCTAssertTrue(decider.handle(key(.keyDown, 53)))
+    XCTAssertFalse(decider.acceptQueuedActivation(captured))
+  }
+
+  func testResetInvalidatesAStartQueuedForDelivery() async throws {
+    let decider = ShortcutStateMachine(holdDelay: 0.02)
+    let queued = expectation(description: "hold queued")
+    let token = Mutex<Int?>(nil)
+    decider.setQueuedActionHandler { action, value in
+      if action == .start {
+        token.withLock { $0 = value }
+        queued.fulfill()
+      }
+    }
+    decider.configure { $0.hold = self.fn }
+    XCTAssertTrue(decider.handle(key(.flagsChanged, 63, .maskSecondaryFn)))
+    await fulfillment(of: [queued], timeout: 5)
+    let captured = try XCTUnwrap(token.withLock { $0 })
+
+    decider.reset()
+    XCTAssertFalse(decider.acceptQueuedActivation(captured))
   }
 
   func testPausedShortcutsLeaveEventsUnconsumed() {
