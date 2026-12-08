@@ -50,6 +50,7 @@ struct WorkspaceView: View {
     case microphone
     case storage
     case hooks
+    case mcp
     case people
     case startup
 
@@ -62,6 +63,7 @@ struct WorkspaceView: View {
       case .microphone: L10n.text("settings.microphone")
       case .storage: L10n.text("settings.storage")
       case .hooks: L10n.text("settings.hooks")
+      case .mcp: L10n.text("settings.mcp")
       case .people: L10n.text("settings.people")
       case .startup: L10n.text("settings.startup")
       }
@@ -76,6 +78,7 @@ struct WorkspaceView: View {
       case .microphone: "microphone"
       case .storage: "storage"
       case .hooks: "hooks"
+      case .mcp: "mcp"
       case .people: "people"
       case .startup: "startup"
       }
@@ -90,6 +93,7 @@ struct WorkspaceView: View {
       case .microphone: "mic"
       case .storage: "externaldrive"
       case .hooks: "terminal"
+      case .mcp: "link"
       case .people: "person.2"
       case .startup: "power"
       }
@@ -455,11 +459,12 @@ struct WorkspaceView: View {
         case .microphone: microphoneSettings
         case .storage: storageSettings
         case .hooks: HooksView(preferences: preferences, hooks: controller.hooks)
+        case .mcp: MCPView(preferences: preferences)
         case .people:
           PeopleView(
             model: controller.people, sampleImport: controller.sampleImport,
             rematch: controller.rematch, preferences: preferences,
-            recordingActive: controller.modes.active != nil,
+            recordingActive: controller.recordingActive,
             openModels: {
               controller.sampleImport.close()
               settingsTab = .models

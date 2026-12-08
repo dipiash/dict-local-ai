@@ -21,3 +21,7 @@ Deleting a profile, revoking an enrollment sample or deleting all voice data rem
 ## Optional hooks
 
 Hooks are disabled initially. If enabled, configured programs receive text or transcript data on standard input. Writes are restricted to a temporary directory, and network access requires an explicit option for that hook. Programs may still read other files accessible to the current user. See [Hooks](hooks.md).
+
+## Optional MCP interface
+
+MCP is disabled initially. Enabled clients can receive transcription output over standard input and output and may forward it to other services. The interface does not expose stored voice profiles. See [MCP](mcp.md).

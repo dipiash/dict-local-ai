@@ -41,8 +41,15 @@ final class AppServices: ObservableObject {
   init(hotkeys: Hotkeys = Hotkeys(tapDriver: .system)) {
     self.hotkeys = hotkeys
     modes.didChange = { [weak self] in
-      guard self?.modes.active == nil else { return }
-      Task { @MainActor [weak self] in self?.files.resume() }
+      guard let self else { return }
+      let active = self.modes.active != nil
+      self.recordingActive = active
+      self.mcpLock.modeChanged(active: active, in: Paths.data) {
+        DiagnosticLog.shared.event("mcp", $0)
+      }
+      if !active {
+        Task { @MainActor [weak self] in self?.files.resume() }
+      }
     }
     let service = Self.peopleService
     recognizer.ownerVoiceProvider.withLock { $0 = { service.ownerVoiceReference() } }
@@ -52,6 +59,8 @@ final class AppServices: ObservableObject {
     }
   }
   let modes = ModeCoordinator()
+  private let mcpLock = MCPExecutionLock.AppHold()
+  @Published private(set) var recordingActive = false
   private let recognizer = RecognitionService()
   @Published private(set) var ready = false
   @Published private(set) var speakerModelsReady = false

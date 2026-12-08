@@ -201,7 +201,8 @@ final class VideoImportTests: IsolatedTestCase {
   func testShortCutOffIsAnErrorAndDecoderRoundingIsNot() throws {
     let url = temp("mp4")
     defer { try? FileManager.default.removeItem(at: url) }
-    try VideoFixture.write(url, seconds: 10, tones: [440], fastStart: true)
+    // An audio-only container makes the byte cut independent of video encoder output.
+    try VideoFixture.write(url, seconds: 10, tones: [440], video: false, fastStart: true)
     try VideoFixture.truncate(url, keeping: 0.9)
     let reader = try AudioFileReader(url: url)
     XCTAssertThrowsError(try reader.read(0..<reader.sampleCount, session: RecognitionSession())) {
