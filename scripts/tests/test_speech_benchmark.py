@@ -29,6 +29,12 @@ class SpeechBenchmarkTests(unittest.TestCase):
         self.assertEqual(score.word_edits('one two three', 'one three')['del'], 1)
         self.assertEqual(score.word_edits('one two', 'one other two')['ins'], 1)
 
+    def test_composed_and_decomposed_letters_are_the_same_word(self):
+        composed, decomposed = 'отчёт', 'отче\u0308т'
+        self.assertNotEqual(composed, decomposed)
+        self.assertEqual(score.word_edits(composed, decomposed)['wer'], 0.0)
+        self.assertEqual(score.normalize('Café'), score.normalize('Cafe\u0301'))
+
     def test_unreviewed_never_used(self):
         case = {'id': 'x', 'verified': False}
         self.assertFalse(score.validate_case(case))

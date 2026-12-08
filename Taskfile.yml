@@ -22,6 +22,21 @@ tasks:
     desc: Create a persistent local code signing certificate in Keychain Access
     interactive: true
     cmds: [bash scripts/development/signing-setup.sh]
+  setup:doctor:
+    desc: "Verify unattended-run prerequisites without modifying this Mac: task setup:doctor [-- --live]"
+    cmds:
+      - python3 scripts/development/unattended.py doctor --suite unattended {{.CLI_ARGS}}
+  test:all:
+    desc: Run lint, contract checks and the Swift test suite with per-stage deadlines and reporting (no GUI or installation)
+    cmds: [python3 scripts/development/unattended.py run --suite all]
+  test:unattended:
+    desc: "Run preflight, checks, build, installation and isolated UI checks; write a report: task test:unattended [-- --live]"
+    cmds:
+      - python3 scripts/development/unattended.py run --suite unattended {{.CLI_ARGS}}
+  test:report:
+    desc: Display the latest unattended-run report without executing tests
+    cmds:
+      - python3 scripts/development/unattended.py report {{.CLI_ARGS}}
   test:localization:
     desc: Check language selection from the packaged macOS disk image
     cmds: [bash scripts/development/test-localization-macos.sh]
@@ -170,3 +185,27 @@ tasks:
     desc: Summarize Nemotron 3 speaker diagnostics and unassigned intervals
     cmds:
       - python3 scripts/evaluation/report-diarization.py {{.CLI_ARGS}}
+  bench:synthetic:
+    desc: "Generate synthetic Russian/English data, recognize with HEAD and report WER/DER (not evidence of real-speech quality)"
+    cmds:
+      - bash scripts/evaluation/bench-synthetic.sh {{.CLI_ARGS}}
+  bench:silero-coreml:
+    desc: "Convert Silero VAD 6.3 to Core ML and verify parity with the ONNX reference. Subcommands: convert, check, parity; see docs/evaluation-corpus.md"
+    cmds:
+      - bash scripts/evaluation/bench-silero-coreml.sh {{.CLI_ARGS}}
+  bench:diarization:
+    desc: "Measure the current diarization baseline (DER parts, merge/split, overlaps, short replies, unassigned words) from existing bench runs; see docs/evaluation-corpus.md"
+    cmds:
+      - bash scripts/evaluation/bench-diarization.sh {{.CLI_ARGS}}
+  bench:voice-gate-rules:
+    desc: "Generate deterministic synthetic fixtures for the medoid enrollment rule. Pass parity --fixture PATH."
+    cmds:
+      - python3 -I -B scripts/evaluation/voice_gate_v2_bench.py {{.CLI_ARGS}}
+  bench:voice-match:
+    desc: "Evaluate profile matching using its Python reference and embeddings from the Swift harness. Subcommands: parity [--fixture <path>], measure --dir <dir> --reference-test <file>"
+    cmds:
+      - python3 -I -B scripts/evaluation/voice_match_bench.py {{.CLI_ARGS}}
+  bench:timing:
+    desc: "Measure timestamp accuracy on extended synthetic Russian/English recordings (30 min each), file and meeting modes"
+    cmds:
+      - python3 scripts/evaluation/timing_bench.py run {{.CLI_ARGS}}

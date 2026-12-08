@@ -8,6 +8,7 @@ UI_ROOT=""
 UI_DATA=""
 UI_LOGS=""
 UI_PID=""
+UI_PID_ID=""
 UI_LOG_FILE=""
 UI_WAS_RUNNING=0
 UI_CLEANUP_HOOK=""
@@ -72,6 +73,12 @@ ui_quit_regular_app() {
   pid="$(pgrep -x DictLocalAI | head -1 || true)"
   [[ -n "$pid" ]] || return 0
   state="$(ui_session_busy "$pid")"
+  local waited=0
+  while [[ "$state" == unknown && "$waited" -lt 20 ]]; do
+    sleep 0.5
+    waited=$((waited + 1))
+    state="$(ui_session_busy "$pid")"
+  done
   case "$state" in
     busy) ui_fail "A recording or a meeting is in progress in the running app. Not closing it." ;;
     unknown) ui_fail "Cannot read the session log of the running app (pid $pid). Not closing it." ;;
@@ -87,8 +94,10 @@ ui_quit_regular_app() {
 }
 
 ui_make_fixture() {
-  local text
-  text="The first sample describes the weather. The second sample describes a green table. The third sample describes a quiet river."
+  local text sentences i
+  sentences="The first sample describes the weather. The second sample describes a green table. The third sample describes a quiet river."
+  text="$sentences"
+  for ((i = 1; i < ${UI_FIXTURE_REPEAT:-1}; i++)); do text="$text $sentences"; done
   say -o "$UI_ROOT/fixture.aiff" "$text"
   afconvert -f WAVE -d LEI16@16000 -c 1 "$UI_ROOT/fixture.aiff" "$UI_ROOT/fixture.wav"
 }
@@ -106,21 +115,29 @@ ui_seed_models() {
     "$HOME/Library/Application Support/Dict Local AI/Models" "$UI_DATA" || ui_fail "Seeding the test models failed"
 }
 
+ui_process_id() { ps -o lstart=,comm= -p "$1" 2>/dev/null | tr -s ' ' || true; }
+ui_is_test_copy() { [[ -n "$UI_PID_ID" && "$(ui_process_id "$UI_PID")" == "$UI_PID_ID" ]]; }
+
 ui_stop_test_app() {
   [[ -n "$UI_PID" ]] || return 0
-  if kill -0 "$UI_PID" 2>/dev/null; then
-    osascript -e 'tell application "Dict Local AI" to quit' >/dev/null 2>&1 || true
+  if ui_is_test_copy; then
+    kill -TERM "$UI_PID" 2>/dev/null || true
     local waited=0
-    while kill -0 "$UI_PID" 2>/dev/null && [[ "$waited" -lt 20 ]]; do
+    while ui_is_test_copy && [[ "$waited" -lt 10 ]]; do
       sleep 0.5
       waited=$((waited + 1))
     done
-    # The test copy only holds throw-away data, so a forced stop is safe here.
-    kill -0 "$UI_PID" 2>/dev/null && kill -TERM "$UI_PID" 2>/dev/null
-    sleep 1
-    kill -0 "$UI_PID" 2>/dev/null && kill -KILL "$UI_PID" 2>/dev/null
+    if ui_is_test_copy; then kill -KILL "$UI_PID" 2>/dev/null || true; fi
   fi
   UI_PID=""
+}
+
+ui_reopen_regular_app() {
+  for _ in 1 2 3 4 5; do
+    open "$APP" 2>/dev/null && return 0
+    sleep 1
+  done
+  echo "WARNING: the app did not start again, open it by hand: $APP" >&2
 }
 
 ui_cleanup() {
@@ -141,13 +158,15 @@ ui_cleanup() {
       (ui_assert_temp_dir "$UI_ROOT") && rm -rf "$UI_ROOT"
     fi
   fi
-  if [[ "$UI_WAS_RUNNING" == 1 ]]; then open "$APP" || true; fi
+  if [[ "$UI_WAS_RUNNING" == 1 ]]; then ui_reopen_regular_app; fi
   exit "$status"
 }
 
-# Launch the isolated app with fixture data and wait for its window.
 ui_start() {
   ui_require_environment
+  # shellcheck source=scripts/development/app-lock.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/app-lock.sh"
+  dict_app_lock || exit 75
   UI_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/dict-ui-XXXXXX")"
   UI_DATA="$UI_ROOT/data"
   UI_LOGS="$UI_ROOT/ui-test-logs"
@@ -173,10 +192,11 @@ ui_start() {
   done
   UI_PID="$(basename "$UI_LOG_FILE" .log)"
   UI_PID="${UI_PID##*-}"
-  # Verify that the data override is active before manipulating the app.
+  UI_PID_ID="$(ui_process_id "$UI_PID")"
+  if [[ -n "${DICT_UI_PID_REGISTRY:-}" ]]; then echo "$UI_PID $UI_PID_ID" >> "$DICT_UI_PID_REGISTRY"; fi
   ui_wait_for_log_event 'data_dir=override' 0 20 || ui_fail "The test app does not use DICT_DATA_DIR"
   waited=0
-  until osascript -e 'tell application "System Events" to tell process "Dict Local AI" to count of windows' 2>/dev/null | grep -qv '^0$'; do
+  until osascript -e "tell application \"System Events\" to tell (first process whose unix id is $UI_PID) to count of windows" 2>/dev/null | grep -qv '^0$'; do
     sleep 0.5
     waited=$((waited + 1))
     [[ "$waited" -le 40 ]] || ui_fail "No workspace window of the test app in 20 s (Accessibility access?)"
@@ -195,11 +215,51 @@ ui_wait_for_log_event() {
   done
 }
 
-# Runs the AppleScript from stdin together with the shared handlers.
+ui_wait_for_models() {
+  local model
+  for model in "$@"; do
+    ui_wait_for_log_event "models\\] restored model=$model" 0 600 || ui_fail "The test copy did not load the model $model"
+  done
+}
+
 ui_osascript() {
   local body
   body="$(cat)"
   osascript -e "property uiPid : $UI_PID" -e "$UI_AS_HELPERS" -e "$body" >/dev/null
+}
+
+UI_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+ui_osascript_out() {
+  local body
+  body="$(cat)"
+  osascript -e "property uiPid : $UI_PID" -e "$UI_AS_HELPERS" -e "$body"
+}
+
+UI_SLIDER_ROLE=AXSlider
+UI_SLIDER_DESCRIPTIONS="Playback position|Позиция воспроизведения"
+
+ui_slider_point() {
+  ui_osascript_out <<APPLESCRIPT
+set el to my waitByAttr("$UI_SLIDER_ROLE", "AXDescription", {"Playback position", "Позиция воспроизведения"}, 10)
+tell application "System Events"
+  set {px, py} to position of el
+  set {sx, sy} to size of el
+  return (((px + (sx * $1)) as integer) as text) & " " & (((py + (sy / 2)) as integer) as text)
+end tell
+APPLESCRIPT
+}
+
+ui_slider_click() {
+  osascript -l JavaScript "$UI_LIB_DIR/ui-event.js" click "$UI_PID" "$1" "$2" "$UI_SLIDER_ROLE" "$UI_SLIDER_DESCRIPTIONS" >/dev/null
+}
+
+ui_key() {
+  osascript -l JavaScript "$UI_LIB_DIR/ui-event.js" key "$UI_PID" "$1" "${2:-}" >/dev/null
+}
+
+ui_slider_arrow() {
+  osascript -l JavaScript "$UI_LIB_DIR/ui-event.js" arrow "$UI_PID" "$1" "$2" "$3" "$UI_SLIDER_ROLE" "$UI_SLIDER_DESCRIPTIONS" "${UI_MEASURE_PAUSE:-}" | tr ',' '.'
 }
 
 read -r -d '' UI_AS_HELPERS <<'APPLESCRIPT' || true
@@ -216,7 +276,7 @@ end attrOf
 
 on findById(ident)
   tell application "System Events"
-    tell process "Dict Local AI"
+    tell (first process whose unix id is uiPid)
       set els to entire contents of front window
       repeat with uiItem in els
         try
@@ -239,7 +299,7 @@ end waitById
 
 on findByRoleAndText(roleName, needles)
   tell application "System Events"
-    tell process "Dict Local AI"
+    tell (first process whose unix id is uiPid)
       set els to entire contents of front window
       repeat with uiItem in els
         try
@@ -262,7 +322,7 @@ on waitForText(needles, secs)
   repeat (secs * 2) times
     set texts to {}
     tell application "System Events"
-      tell process "Dict Local AI"
+      tell (first process whose unix id is uiPid)
         set els to entire contents of front window
         repeat with uiItem in els
           try
@@ -299,7 +359,7 @@ end clickCenter
 
 on clickText(needles)
   tell application "System Events"
-    tell process "Dict Local AI"
+    tell (first process whose unix id is uiPid)
       set els to entire contents of front window
       repeat with uiItem in els
         try
@@ -326,7 +386,7 @@ end clickText
 -- The switch has no name of its own: it is the check box that follows its label text.
 on findSwitchAfterText(needles)
   tell application "System Events"
-    tell process "Dict Local AI"
+    tell (first process whose unix id is uiPid)
       set els to entire contents of front window
       set total to count of els
       repeat with i from 1 to total
@@ -351,7 +411,7 @@ end findSwitchAfterText
 -- Some SwiftUI controls do not export their identifier, so they are found by an AX attribute.
 on findByAttr(roleName, attrName, needles)
   tell application "System Events"
-    tell process "Dict Local AI"
+    tell (first process whose unix id is uiPid)
       set els to entire contents of front window
       repeat with uiItem in els
         try
@@ -379,7 +439,7 @@ end waitByAttr
 
 on findTextFieldWith(needle)
   tell application "System Events"
-    tell process "Dict Local AI"
+    tell (first process whose unix id is uiPid)
       set els to entire contents of front window
       repeat with uiItem in els
         try
@@ -398,6 +458,22 @@ on isFront()
 end isFront
 
 -- Keys and clicks go to the active app, so stop instead of typing into someone else's window.
+on requireFront()
+  if not my isFront() then error "Test window is not active: the test copy lost the focus, nothing was typed"
+end requireFront
+
+on ensureFront()
+  repeat 20 times
+    tell application "System Events"
+      set frontmost of (first process whose unix id is uiPid) to true
+    end tell
+    if my isFront() then return
+    delay 0.5
+  end repeat
+  error "Test window is not active: the test copy did not come to the front"
+end ensureFront
+
+-- A click on a SwiftUI text field does not always focus it, so focus through AX and type, then set the value if typing was lost.
 on typeInto(ident, txt)
   set el to my waitById(ident, 5)
   my requireFront()
@@ -432,21 +508,6 @@ on describeField(ident)
   end tell
   return ident & " value='" & (my attrOf(el, "AXValue")) & "' enabled=" & isOn
 end describeField
-
-on requireFront()
-  if not my isFront() then error "Test window is not active: the test copy lost the focus, nothing was typed"
-end requireFront
-
-on ensureFront()
-  repeat 20 times
-    tell application "System Events"
-      set frontmost of (first process whose unix id is uiPid) to true
-    end tell
-    if my isFront() then return
-    delay 0.5
-  end repeat
-  error "Test window is not active: the test copy did not come to the front"
-end ensureFront
 
 on openSection(key, needles, what)
   repeat 3 times
