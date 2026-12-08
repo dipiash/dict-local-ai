@@ -440,7 +440,7 @@ private struct ImportSampleSheet: View {
           Button(L10n.text("people.import-check")) {
             Task { await model.importFiles(consented: agreed) }
           }
-          .disabled(!agreed || model.files.isEmpty)
+          .disabled(!agreed || !model.canImport)
           .accessibilityIdentifier("people-import-start")
         case .done, .failed:
           if model.needsModels {
@@ -458,6 +458,18 @@ private struct ImportSampleSheet: View {
     .interactiveDismissDisabled()
   }
 
+  private func rangeBinding(
+    _ url: URL, _ key: WritableKeyPath<VoiceSampleImportModel.RangeDraft, String>
+  ) -> Binding<String> {
+    Binding(
+      get: { model.range(for: url)[keyPath: key] },
+      set: { value in
+        var draft = model.range(for: url)
+        draft[keyPath: key] = value
+        model.setRange(draft, for: url)
+      })
+  }
+
   @ViewBuilder private var content: some View {
     switch model.phase {
     case .idle:
@@ -466,7 +478,23 @@ private struct ImportSampleSheet: View {
       Text(L10n.text("people.import-prompt")).font(AppStyle.caption).foregroundStyle(.secondary)
       Button(L10n.text("people.import-choose")) { model.choose(SampleFilePicker.pick()) }
         .accessibilityIdentifier("people-import-choose")
-      ForEach(model.files, id: \.self) { Text($0.lastPathComponent).font(AppStyle.caption) }
+      if !model.files.isEmpty {
+        Text(L10n.text("people.range-hint")).font(AppStyle.caption).foregroundStyle(.secondary)
+      }
+      ForEach(model.files, id: \.self) { url in
+        VStack(alignment: .leading) {
+          Text(url.lastPathComponent).font(AppStyle.caption)
+          HStack {
+            TextField(L10n.text("people.range-start"), text: rangeBinding(url, \.start))
+              .accessibilityIdentifier("people-range-start")
+            TextField(L10n.text("people.range-end"), text: rangeBinding(url, \.end))
+              .accessibilityIdentifier("people-range-end")
+          }
+          if !model.range(for: url).isValid {
+            Text(L10n.text("people.range-invalid")).font(AppStyle.caption).foregroundStyle(.red)
+          }
+        }
+      }
       Text(
         L10n.text(
           model.person?.isSelf == true

@@ -35,17 +35,23 @@ second debug build, build a release app, sign, install or open the app. Use
 
 Additional checks are explicit: `test:contracts` runs only source and packaging
 contracts (including UI tokens); `test:ui` runs `ui:smoke`, `ui:geometry`,
-`ui:history-audio` and `ui:storage-settings` against the installed app (the last
-two on a temp data folder set by `DICT_DATA_DIR`); `test:ui:live` runs live
+`ui:history-audio`, `ui:storage-settings`, `ui:people-settings` and `ui:speaker-links` against the installed app (the last
+four on a temp data folder set by `DICT_DATA_DIR`); `test:ui:live` runs live
 scenarios that start a meeting or change your clipboard (only when you are away); `test:localization` builds and checks a DMG.
 UI and DMG checks are separate from ordinary `test` and `check`; see [testing.md](testing.md).
+
+Unattended validation has its own tasks: `setup:doctor` checks the Mac’s readiness
+without modifying the system, `test:all` runs `lint` and `test` with a report, and
+`test:unattended` adds an unattended install and `test:ui`; `test:report` prints
+the last report. See [testing.md](testing.md#unattended-runs).
 
 Maintenance commands remain separate: `clean`; `reinstall` and `uninstall`,
 including their `:purge` variants; `permissions:doctor`, `permissions:reset`, `logs:open`
 and `logs:tail`; `hooks:install` for commit hooks; `release:notarize` for public
 distribution. The `eval:benchmark`, `eval:clips`, `eval:wer` and `eval:diarization`
 commands work with supplied evaluation recordings and references, rather than
-running the regular test suite.
+running the regular test suite. `bench:synthetic` creates a synthetic corpus locally
+and reports WER and DER; `bench:timing` quantifies timestamp error on extended synthetic recordings; see [evaluation-corpus.md](evaluation-corpus.md).
 
 For local signing, use a valid persistent Code Signing identity from Keychain. `task signing:setup` explains the self-signed local option. The first successful build pins the identity under `~/.config/dict-local-ai/signing-identity`. Use `DICT_CODESIGN_IDENTITY` only to choose the initial identity if multiple identities exist. Do not delete the pin or private key to bypass a failed update. Local development signing is not Developer ID distribution signing.
 

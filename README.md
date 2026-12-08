@@ -1,18 +1,19 @@
 # Dict Local AI
 
-Local speech-to-text for macOS on Apple Silicon. Dictate into the focused editor, transcribe audio files, and record meeting audio for on-device transcription. The app uses SwiftUI, Core ML, Parakeet Ultra and Nemotron 3 diarization. The interface follows your macOS language preferences and supports English and Russian. If neither language is preferred, the app uses English.
+On-device speech transcription for Apple Silicon Macs. Dict Local AI uses SwiftUI and Core ML to turn speech into text without a cloud recognition service. The interface supports English and Russian and follows the macOS language preference, falling back to English.
 
-## Features
+## What the app does
 
-- Dictation with configurable global hold-to-talk and hands-free shortcuts; paste into the active editor or copy to the clipboard when automatic insertion is unavailable.
-- Local audio-file transcription (up to three hours) with optional speaker attribution, approximate timestamps and TXT/JSON export.
-- Meeting transcription using macOS audio capture; incremental local history and export.
-- A single native workspace, local SQLite history, and local diagnostic logging. No application telemetry service or cloud transcription.
-- Models are installed separately from Hugging Face through Settings → Models. Inference is offline after installation.
+- Dictate using configurable hold-to-talk and hands-free shortcuts. Text is inserted into the focused editor or copied to the clipboard when insertion is unavailable.
+- Transcribe audio files of up to three hours, with optional speaker labels, approximate timestamps and TXT/JSON export. MP4, MOV and M4V files use their first enabled audio track; files without usable audio fail with an explanation.
+- Record system audio and a separate microphone track for meetings. Local history is updated incrementally and can be exported.
+- Optionally enroll consenting speakers under Settings → People, using a file, selected audio range or History. Voice embeddings are encrypted. The app suggests names by default; automatic naming is opt-in. See [Privacy](docs/privacy.md) for limitations.
+- Use one native workspace with local SQLite history and diagnostic logging. There is no application telemetry service.
+- Optionally use [hooks](docs/hooks.md) and [MCP](docs/mcp.md) for local integrations. Both are off by default; external clients or user-configured hooks can transfer text outside the Mac.
 
 ## Build and install
 
-Requirements: Apple Silicon Mac, macOS 15 or later, Xcode with Swift 6 (development/CI uses Swift 6.2), Python 3.11+ and [Task](https://taskfile.dev/). Install Task through Homebrew (`brew install go-task`) if needed, then run from a checked-out source tree:
+An Apple Silicon Mac with macOS 15 or later, Xcode with Swift 6 (Swift 6.2 for development and CI), Python 3.11+ and [Task](https://taskfile.dev/) is required. Install Task with `brew install go-task`, then run in the source checkout:
 
 ```sh
 task setup
@@ -21,18 +22,20 @@ task check
 task install
 ```
 
-Follow `task signing:setup` to configure a persistent code-signing identity in Keychain. If a valid Apple Development identity already exists, you may use it instead (see [development](docs/development.md)). The installed development app is `~/Applications/Dict Local AI.app`. Open Settings → Models and explicitly install Parakeet Ultra and Nemotron 3 as needed. Grant microphone, Accessibility and system-audio permissions for the features that require them.
+Configure a persistent Keychain signing identity as explained by `task signing:setup`; an existing valid Apple Development identity may also be used. The development app is installed under `~/Applications`. Close running copies before installing or updating, and keep only one installed copy. `task run` opens it without rebuilding.
 
-Use `task install` for both the first installation and subsequent updates; close the app first. It builds, installs and opens the app. Use `task run` to open it again without rebuilding. `task check` runs lint and the regular Python and Swift tests; desktop UI checks are separate (`task test:ui`). See the [command reference](docs/development.md#commands) for the full workflow. Use `task dmg` to create the styled local DMG in `dist/`. A local development signature is not a public distribution certificate. Public binaries require Developer ID signing and notarization; the default GitHub release workflow publishes source only. Do not install multiple copies on one Mac.
+Install Parakeet Ultra and Nemotron 3 in Settings → Models. The voice-profile model is installed when needed, and the Silero VAD model is bundled. Downloads require connectivity; recognition then runs locally. Grant microphone, Accessibility and system-audio permissions only for the features you use.
+
+`task check` runs lint and regular Python and Swift tests; native desktop checks are separate (`task test:ui`). `task dmg` creates the local installer in `dist/`. A local signing identity is not a public distribution certificate. Public binaries require Developer ID signing and notarization; the standard GitHub release workflow creates a source-only draft. See the [development guide](docs/development.md).
 
 ## Documentation
 
-- [Architecture](ARCHITECTURE.md) and [design decisions](docs/adr/)
-- [Development](docs/development.md), [testing](docs/testing.md), [releasing](docs/releasing.md)
-- [Models and licenses](docs/models.md), [privacy](docs/privacy.md), [troubleshooting](docs/troubleshooting.md)
+- [Architecture](ARCHITECTURE.md) and [architecture decisions](docs/adr/)
+- [Development](docs/development.md), [testing](docs/testing.md), [release process](docs/releasing.md)
+- [Models](docs/models.md), [privacy](docs/privacy.md), [troubleshooting](docs/troubleshooting.md)
 - [Design system](docs/design.md), [evaluation](benchmarks/README.md)
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md), [changelog](CHANGELOG.md)
 
-## License
+## Licensing
 
-The application's source code is MIT-licensed. Third-party code and model weights have their own terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Model weights, certificates, recordings, transcripts and user logs are not included in this source distribution.
+The application source is licensed under MIT. Separate terms apply to third-party dependencies, assets and model weights; see [Third-party notices](THIRD_PARTY_NOTICES.md). The bundled Silero model is the only model weight included with the source distribution. User recordings, transcripts, biometric data, logs, certificates and generated evaluation data are not distributed.

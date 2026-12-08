@@ -211,4 +211,38 @@ final class VoiceSampleImportModelTests: IsolatedTestCase {
       XCTAssertFalse(VoiceSampleImportModel.message(for: code).isEmpty)
     }
   }
+
+  func testRangeCropsWithoutIncludingSamplesPastSelectedEnd() throws {
+    let source = VoiceSampleSource(samples: [0.1, 0.2, 0.3, 0.4])
+    let selection = try VoiceSampleRange(start: 1.0 / 16_000, end: 3.0 / 16_000)
+    XCTAssertEqual(try selection.select(from: source).allSamples(), [0.2, 0.3])
+  }
+
+  func testInvalidAndOutOfFileRangesDoNotSave() async {
+    let saver = Saver()
+    let model = make(saver)
+    let file = urls("one.wav")[0]
+    model.begin(person: UUID(), name: "Anna", isSelf: false)
+    model.choose([file])
+    model.setRange(.init(start: "5", end: "2"), for: file)
+    XCTAssertFalse(model.canImport)
+    await model.importFiles(consented: true)
+    XCTAssertEqual(model.phase, .choosing)
+    model.setRange(.init(start: "5", end: "15"), for: file)
+    XCTAssertTrue(model.canImport)
+    await model.importFiles(consented: true)
+    XCTAssertEqual(results(model).map(\.outcome), [.refused(L10n.text("people.range-invalid"))])
+    XCTAssertTrue(saver.saved.withLock { $0.isEmpty })
+  }
+
+  func testRangeDraftIsClearedWhenSelectionIsCancelled() {
+    let model = make(Saver())
+    let file = urls("one.wav")[0]
+    model.begin(person: UUID(), name: "Anna", isSelf: false)
+    model.choose([file])
+    model.setRange(.init(start: "0", end: "9"), for: file)
+    model.close()
+    XCTAssertTrue(model.ranges.isEmpty)
+  }
+
 }

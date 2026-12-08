@@ -16,3 +16,5 @@ python3 scripts/evaluation/score.py --reference benchmarks/local/references.json
 ```
 
 WER uses normalized word-level Levenshtein alignment. DER uses pyannote.metrics with zero collar, overlap included, and one mapping per recording across reviewed windows. Unverified cases are excluded. Word attribution coverage is not DER. Keep calibration and holdout separate; short-window scores are not whole-recording scores.
+
+Manifest specification, validation tool and synthetic benchmark (`task bench:synthetic`): [docs/evaluation-corpus.md](../docs/evaluation-corpus.md).

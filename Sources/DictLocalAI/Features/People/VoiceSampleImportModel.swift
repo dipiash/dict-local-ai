@@ -23,6 +23,29 @@ final class VoiceSampleImportModel: ObservableObject {
     case failed(String)
   }
 
+  struct RangeDraft: Equatable, Sendable {
+    var start = ""
+    var end = ""
+
+    func selection() throws -> VoiceSampleRange? {
+      let first = start.trimmingCharacters(in: .whitespacesAndNewlines)
+      let last = end.trimmingCharacters(in: .whitespacesAndNewlines)
+      if first.isEmpty && last.isEmpty { return nil }
+      guard let a = Double(first.replacingOccurrences(of: ",", with: ".")),
+        let b = Double(last.replacingOccurrences(of: ",", with: "."))
+      else { throw VoiceSampleRange.Failure.invalidBounds }
+      return try VoiceSampleRange(start: a, end: b)
+    }
+
+    var isValid: Bool {
+      do {
+        _ = try selection()
+        return true
+      } catch { return false }
+    }
+  }
+
+  @Published private(set) var ranges: [URL: RangeDraft] = [:]
   @Published private(set) var phase = Phase.idle
   @Published private(set) var files: [URL] = []
   @Published private(set) var needsModels = false
@@ -47,18 +70,32 @@ final class VoiceSampleImportModel: ObservableObject {
   func begin(person id: UUID, name: String, isSelf: Bool) {
     person = (id, name, isSelf)
     files = []
+    ranges = [:]
     phase = .choosing
   }
 
   func choose(_ urls: [URL]) {
     guard phase == .choosing else { return }
     files = urls
+    ranges = [:]
+  }
+
+  var canImport: Bool {
+    phase == .choosing && !files.isEmpty && files.allSatisfy { range(for: $0).isValid }
+  }
+
+  func range(for url: URL) -> RangeDraft { ranges[url] ?? RangeDraft() }
+
+  func setRange(_ draft: RangeDraft, for url: URL) {
+    guard phase == .choosing, files.contains(url) else { return }
+    ranges[url] = draft
   }
 
   func importFiles(consented: Bool) async {
-    guard phase == .choosing, consented, !files.isEmpty, let person else { return }
+    guard canImport, consented, let person else { return }
     phase = .checking
     let files = files
+    let ranges = ranges
     let reader = reader
     let saver = saver
     let makeAnalyzer = makeAnalyzer
@@ -71,7 +108,13 @@ final class VoiceSampleImportModel: ObservableObject {
           (
             url.lastPathComponent,
             VoiceSampleEnrollment.run(
-              source: { try reader.source(at: url) }, analyzer: analyzer, saver: saver,
+              source: {
+                let source = try reader.source(at: url)
+                if let range = try ranges[url]?.selection() {
+                  return try range.select(from: source)
+                }
+                return source
+              }, analyzer: analyzer, saver: saver,
               person: person.id, isSelf: person.isSelf, locale: locale, kind: .fileRange)
           )
         }
@@ -90,6 +133,7 @@ final class VoiceSampleImportModel: ObservableObject {
         }
       }
       self.files = []
+      self.ranges = [:]
       phase = .done(results)
       if results.contains(where: { $0.outcome == .saved }) { await onSaved() }
     } catch {
@@ -103,6 +147,7 @@ final class VoiceSampleImportModel: ObservableObject {
     needsModels = false
     person = nil
     files = []
+    ranges = [:]
   }
 
   static func message(for refusal: VoiceEnrollmentGate.Refusal) -> String {
@@ -116,6 +161,7 @@ final class VoiceSampleImportModel: ObservableObject {
   }
 
   static func message(forFile error: Error) -> String {
+    if error is VoiceSampleRange.Failure { return L10n.text("people.range-invalid") }
     switch error as? VoiceSampleError {
     case .modelsMissing: return L10n.text("people.error-enroll-models")
     case nil:

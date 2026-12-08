@@ -93,6 +93,14 @@ class LocalizationTests(unittest.TestCase):
         self.assertNotIn("NSScreenCaptureUsageDescription", info)
 
 
+    def test_file_queue_statuses_are_translated(self):
+        en, ru = (load_strings(APP / f"{lang}.lproj/Localizable.strings") for lang in LANGUAGES)
+        for status in ("waiting", "running", "done", "failed", "cancelled"):
+            key = f"files.status-{status}"
+            self.assertNotEqual(en[key], ru[key], key)
+        self.assertNotEqual(en["files.cancel-all"], ru["files.cancel-all"])
+        self.assertNotEqual(en["files.waiting-for-the-recording"], ru["files.waiting-for-the-recording"])
+
     def test_app_presentation_has_no_russian_literals_outside_resources(self):
         sources = ROOT / "Sources/DictLocalAI"
         for source in sources.rglob("*.swift"):
