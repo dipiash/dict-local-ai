@@ -31,8 +31,33 @@ def component(path):
 
 
 def source_code(text):
-    # Keep newlines and columns stable so declarations remain distinguishable from nested types.
-    return TRIVIA.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), text)
+    # Keep offsets stable while retaining executable expressions in string interpolation.
+    def strip(match):
+        fragment = match[0]
+        result = list(re.sub(r"[^\n]", " ", fragment))
+        if fragment.startswith(("//", "/*")):
+            return "".join(result)
+        hashes = match.group("hashes") or ""
+        marker = "\\" + hashes + "("
+        position = 0
+        while (start := fragment.find(marker, position)) != -1:
+            depth = 1
+            index = start + len(marker)
+            expression_start = index
+            while index < len(fragment) and depth:
+                if fragment[index] == "(":
+                    depth += 1
+                elif fragment[index] == ")":
+                    depth -= 1
+                index += 1
+            if depth:
+                break
+            expression = source_code(fragment[expression_start:index - 1])
+            result[expression_start:index - 1] = expression
+            position = index
+        return "".join(result)
+
+    return TRIVIA.sub(strip, text)
 
 
 def graph_for(directory):

@@ -17,7 +17,11 @@ struct SeekCommitTracker {
       return nil
     }
     // SwiftUI repeats the released value, and the shown time has moved on by then.
-    if let lastSeek, abs(value - lastSeek.value) < 0.001 { return nil }
+    if let lastSeek, abs(value - lastSeek.value) < 0.001,
+      ProcessInfo.processInfo.systemUptime - lastSeek.time < Self.duplicateSeekInterval
+    {
+      return nil
+    }
     guard value != shown else { return nil }
     lastSeek = (value, ProcessInfo.processInfo.systemUptime)
     return value

@@ -39,9 +39,12 @@ final class Hotkeys {
     self.secureProbe = secureInput
     self.accessibility = accessibility
     self.tapDriver = tapDriver
-    decider.setActionHandler { [weak self] action in
+    decider.setQueuedActionHandler { [weak self, decider] action, token in
       DispatchQueue.main.async {
-        MainActor.assumeIsolated { self?.perform(action) }
+        MainActor.assumeIsolated {
+          if let token, !decider.acceptQueuedActivation(token) { return }
+          self?.perform(action)
+        }
       }
     }
     // Publish both values from the main thread to avoid callbacks from the event tap into the app.

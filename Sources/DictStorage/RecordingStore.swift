@@ -1008,6 +1008,7 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
     guard let audioDirectory else { return 0 }
     var removed = 0
     for name in names where !name.isEmpty && !name.contains("/") && !name.hasPrefix(".") {
+      guard !activeAudio().contains(name) else { continue }
       if (try? FileManager.default.removeItem(at: audioDirectory.appendingPathComponent(name)))
         != nil
       {

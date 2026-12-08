@@ -56,6 +56,21 @@ final class OfflineTranscriptAlignerTests: XCTestCase {
     XCTAssertNil(result.first?.speakerID)
   }
 
+  func testOverlapBetweenMatchingNeighborsRemainsUnassigned() {
+    let output = meetingAligner.detailedAlignment(
+      tokens: [
+        .init(time: 0.2, piece: " One"),
+        .init(time: 1.0, piece: " Both"),
+        .init(time: 1.8, piece: " One"),
+      ],
+      turns: [
+        .init(id: "1", start: 0, end: 3),
+        .init(id: "2", start: 0.88, end: 1.67),
+      ], duration: 3)
+    XCTAssertNil(output.words[1].assignedSpeaker)
+    XCTAssertEqual(output.words[1].reason, "ambiguous_overlap")
+  }
+
   func testInvalidIntervalsIgnored() {
     let segments = OfflineTranscriptAligner().align(
       tokens: [.init(time: 1, piece: " Test")],

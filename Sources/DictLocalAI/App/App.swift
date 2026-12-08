@@ -245,6 +245,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
   private func shutdownThenReply(to application: NSApplication?) {
     shutdownStarted = true
+    permissionRefreshTimer?.invalidate()
+    permissionRefreshTimer = nil
     DiagnosticLog.shared.event("app", "shutdown_begin")
     let began = ProcessInfo.processInfo.systemUptime
     controller.prepareShutdown()
