@@ -35,7 +35,7 @@ def verify_export_localization(app: Path) -> None:
         result = json.loads(response_json)
         expected_strings = {
             "en": ("Files", "00:01 of 00:02", ("Updated 1 segment", "Updated 2 segments",
-                                               "Updated 5 segments"), "Record your voice",
+                                               "Updated 5 segments"), "Capture your voice",
                    "Capture system audio"),
             "ru": ("Файлы", "00:01 из 00:02", ("Исправлена 1 реплика", "Исправлены 2 реплики",
                                              "Исправлено 5 реплик"), "Запись вашей речи",
