@@ -363,6 +363,31 @@ final class SpeakerLinksModelTests: IsolatedTestCase {
     XCTAssertEqual(try s.history.assignmentRows(), 0)
   }
 
+  func testUnavailableMicrophoneRetainsItsPickerTagUntilItReturns() {
+    XCTAssertNil(WorkspaceView.missingMicrophoneTag(selected: "", availableIDs: []))
+    XCTAssertEqual(
+      WorkspaceView.missingMicrophoneTag(selected: "mic-a", availableIDs: ["mic-b"]), "mic-a")
+    XCTAssertNil(WorkspaceView.missingMicrophoneTag(selected: "mic-a", availableIDs: ["mic-a"]))
+    XCTAssertNil(WorkspaceView.missingMicrophoneTag(selected: "mic-b", availableIDs: ["mic-b"]))
+  }
+
+  func testPickerChoiceDoesNotLeakAcrossOffersOrRecordings() {
+    let first = UUID()
+    let alternative = UUID()
+    let second = UUID()
+    let context = SpeakerLinkContext(recording: UUID(), layoutHash: "layout")
+    let otherContext = SpeakerLinkContext(recording: UUID(), layoutHash: "layout")
+    let choice = SpeakerLinkRow.PersonSelection(
+      context: context, offered: first, chosen: alternative)
+    let enabled = [first, alternative, second]
+
+    XCTAssertEqual(choice.value(context: context, offered: first, enabled: enabled), alternative)
+    XCTAssertEqual(choice.value(context: context, offered: second, enabled: enabled), second)
+    XCTAssertEqual(choice.value(context: otherContext, offered: first, enabled: enabled), first)
+    XCTAssertNil(choice.value(context: context, offered: first, enabled: [first]))
+    XCTAssertNil(choice.value(context: context, offered: second, enabled: [first]))
+  }
+
   func testTheSnapshotHoldsOneLayoutAndItsRows() throws {
     let s = try setup()
     let id = try record(s.history)

@@ -128,3 +128,7 @@ Physical Fn-key checks, Bluetooth switching, and other manual hardware acceptanc
 - Check local permissions and identity before/after updating with `task install`. Verify DMG contents, original icon and Applications link, no Finder window during build; open manually and inspect layout. Test distribution separately on a clean Mac.
 
 Never use real private recordings as public fixtures. Tests passing in CI cannot alone certify macOS interactive behavior or model quality.
+
+# Runtime log regression checks
+
+For native investigations, `scripts/development/check-runtime-faults.py` can count a limited set of known signatures in a compact unified-log export scoped to a process ID and a timezone-aware time interval. Keep the export and output private and review them before sharing. The checker returns a failure for matching signatures and refuses intervals with no matching process events; a clean result alone does not establish that the intended scenario ran or that other faults are absent.

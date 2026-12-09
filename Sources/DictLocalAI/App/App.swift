@@ -41,10 +41,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   private var quitConfirmation: NSAlert?
   private var quitConfirmationPending = false
   private var shutdownStarted = false
+  private var panelFitPending = false
+  private var fittingPanel = false
   private var historyCloseConfirmation: NSAlert?
   private var subscriptions = Set<AnyCancellable>()
   private var permissionRefreshTimer: Timer?
   private var historyRefreshTimer: Timer?
+  private var heartbeatTimer: Timer?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.regular)
@@ -73,9 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
 
   private func finishLaunching() {
-    DiagnosticLog.shared.event(
-      "app", "launch",
-      "pid=\(ProcessInfo.processInfo.processIdentifier) bundle=\(Bundle.main.bundlePath)")
+    DiagnosticLog.shared.event("app", "launch")
     if ApplicationDataLocation.override() != nil {
       DiagnosticLog.shared.event("app", "data_dir=override")
     }
@@ -98,10 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.contentView = panelContent(RecordingView(controller: controller.dictation))
     controller.dictation.objectWillChange.sink { [weak self] _ in
-      DispatchQueue.main.async { self?.fitPanelToContent() }
+      self?.schedulePanelFit()
     }.store(in: &subscriptions)
     NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
-      .sink { [weak self] _ in self?.fitPanelToContent() }
+      .sink { [weak self] _ in self?.schedulePanelFit() }
       .store(in: &subscriptions)
     controller.dictation.onShowPanel = { [weak self] in self?.showPanel() }
     controller.dictation.onHidePanel = { [weak self] in
@@ -140,12 +141,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       }
     }.store(in: &subscriptions)
     controller.refreshPermissions()
+    let heartbeat = Timer(timeInterval: 2, repeats: true) { _ in
+      DiagnosticLog.shared.mainHeartbeat()
+    }
+    RunLoop.main.add(heartbeat, forMode: .common)
+    heartbeatTimer = heartbeat
     permissionRefreshTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) {
       [weak self] _ in
       MainActor.assumeIsolated {
-        guard let self else { return }
-        DiagnosticLog.shared.mainHeartbeat()
-        self.controller.refreshPermissions()
+        self?.controller.refreshPermissions(force: false)
       }
     }
     historyRefreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) {
@@ -266,6 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   func applicationWillTerminate(_ notification: Notification) {
     permissionRefreshTimer?.invalidate()
     historyRefreshTimer?.invalidate()
+    heartbeatTimer?.invalidate()
     DiagnosticLog.shared.event("app", "terminate")
     guard !shutdownStarted else { return }
     DiagnosticLog.shared.event("app", "shutdown_begin")
@@ -475,12 +480,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   private func panelContent<Content: View>(_ view: Content) -> NSView {
     let host = PanelHostingView(rootView: view)
     host.sizingOptions = []
-    host.onSizeChange = { [weak self] in DispatchQueue.main.async { self?.fitPanelToContent() } }
+    host.onSizeChange = { [weak self] in self?.schedulePanelFit() }
     return host
   }
 
+  private func schedulePanelFit() {
+    guard !panelFitPending else { return }
+    panelFitPending = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.panelFitPending = false
+      self.fitPanelToContent()
+    }
+  }
+
   private func fitPanelToContent() {
-    guard let panel, let content = panel.contentView else { return }
+    guard !fittingPanel, let panel, let content = panel.contentView else { return }
+    fittingPanel = true
+    defer { fittingPanel = false }
     content.layoutSubtreeIfNeeded()
     let size = content.fittingSize
     guard size.width > 0, size.height > 0 else { return }
@@ -489,7 +506,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     let frame =
       visible.map { PanelPlacement.resized(panel.frame, to: frameSize, within: $0) }
       ?? NSRect(origin: panel.frame.origin, size: frameSize)
-    panel.setFrame(frame, display: true)
+    if panel.frame != frame { panel.setFrame(frame, display: true) }
   }
   private func showPanel() {
     // Keep the user's window placement while the panel is visible.

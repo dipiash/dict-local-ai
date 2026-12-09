@@ -1,3 +1,4 @@
+import Darwin
 import DictCore
 import Foundation
 import OSLog
@@ -36,20 +37,38 @@ final class DiagnosticLog: @unchecked Sendable {
       handle = nil
       activeLogURL = nil
     }
-    if let children = try? FileManager.default.contentsOfDirectory(
-      at: base, includingPropertiesForKeys: [.contentModificationDateKey])
-    {
-      let deadline = Date().addingTimeInterval(-30 * 86_400)
-      for url in children
-      where url.lastPathComponent.hasPrefix("session-")
-        && url.pathExtension == "log"
-      {
-        if let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey])
-          .contentModificationDate, modified < deadline
-        {
-          try? FileManager.default.removeItem(at: url)
-        }
-      }
+    DispatchQueue.global(qos: .utility).async {
+      Self.pruneClosedLogs(in: base, active: url)
+    }
+  }
+
+  private static func pruneClosedLogs(in base: URL, active: URL) {
+    let keys: Set<URLResourceKey> = [
+      .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey,
+    ]
+    guard (try? base.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+      let children = try? FileManager.default.contentsOfDirectory(
+        at: base, includingPropertiesForKeys: Array(keys))
+    else { return }
+    let entries: [DiagnosticRetentionPolicy.Entry] = children.compactMap { url in
+      guard url != active,
+        let pid = DiagnosticRetentionPolicy.sessionPID(url.lastPathComponent),
+        kill(pid, 0) == -1, errno == ESRCH,
+        let values = try? url.resourceValues(forKeys: keys),
+        values.isRegularFile == true, values.isSymbolicLink == false,
+        let size = values.fileSize, let modified = values.contentModificationDate
+      else { return nil }
+      return .init(name: url.lastPathComponent, bytes: Int64(size), modified: modified)
+    }
+    for name in DiagnosticRetentionPolicy.removals(entries, now: Date()) {
+      let url = base.appendingPathComponent(name)
+      guard url != active,
+        let pid = DiagnosticRetentionPolicy.sessionPID(name),
+        kill(pid, 0) == -1, errno == ESRCH,
+        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+        values.isRegularFile == true, values.isSymbolicLink == false
+      else { continue }
+      try? FileManager.default.removeItem(at: url)
     }
   }
 
@@ -72,7 +91,7 @@ final class DiagnosticLog: @unchecked Sendable {
     }
     lock.unlock()
     if area == "usage" {
-      system.info("\(line, privacy: .public)")
+      system.info("\(line, privacy: .private)")
     } else {
       system.debug("\(line, privacy: .private)")
     }

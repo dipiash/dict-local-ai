@@ -17,6 +17,7 @@ final class DictationSession: ObservableObject {
   @Published private(set) var transcript: FileTranscript?
   private var pipeline: (any DictationRecognizingPipeline)?
   private var preparation: Task<Void, Never>?
+  private var awaitingInitialPipeline = false
   private var pendingFinish = false
   private var preparingMicrophone = false
   private var audioRequestID = UUID()
@@ -189,6 +190,7 @@ final class DictationSession: ObservableObject {
     message = L10n.text("dictation.preparing-to-record")
     lastWindowUpdate = ProcessInfo.processInfo.systemUptime
     onShowPanel()
+    awaitingInitialPipeline = true
     preparation = Task {
       do {
         let engine = try await services.makeDictationPipeline(
@@ -212,6 +214,7 @@ final class DictationSession: ObservableObject {
           engine.cancel()
           return
         }
+        awaitingInitialPipeline = false
         pipeline = engine
         DiagnosticLog.shared.event("dictation", "models_ready")
         preparingMicrophone = true
@@ -253,6 +256,7 @@ final class DictationSession: ObservableObject {
         if pendingFinish { finish() }
       } catch {
         guard self.session === current else { return }
+        awaitingInitialPipeline = false
         preparingMicrophone = false
         DiagnosticLog.shared.event("dictation", "start_failed", "error=\(type(of: error))")
         self.pipeline?.cancel()
@@ -374,6 +378,10 @@ final class DictationSession: ObservableObject {
     finish()
   }
   func finish() {
+    if phase == .processing, awaitingInitialPipeline, holdMode.endsOnRelease {
+      cancel()
+      return
+    }
     if phase == .processing, pipeline == nil || preparingMicrophone {
       pendingFinish = true
       return
@@ -615,6 +623,7 @@ final class DictationSession: ObservableObject {
   func interrupt(reason: String, cause: String) {
     guard phase == .recording || phase == .processing else { return }
     DiagnosticLog.shared.event("dictation", "interrupted", "phase=\(phase) reason=\(cause)")
+    awaitingInitialPipeline = false
     preparingMicrophone = false
     pendingFinish = false
     let requestID = audioRequestID
@@ -642,6 +651,7 @@ final class DictationSession: ObservableObject {
     noticeDismissTask?.cancel()
     dismissDictationBlock()
     DiagnosticLog.shared.event("dictation", "cancel", "phase=\(phase)")
+    awaitingInitialPipeline = false
     preparingMicrophone = false
     pendingFinish = false
     hookTask?.cancel()

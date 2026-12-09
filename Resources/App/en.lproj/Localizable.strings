@@ -451,6 +451,7 @@
 "people.merge-title" = "Merge “%@” into another profile";
 "people.merge-explain" = "Move this profile’s history links to the selected profile, then delete this profile.";
 "people.merge-target" = "Merge into";
+"people.select-profile" = "Select a profile";
 "people.merge-confirm" = "Merge";
 "people.error-name-required" = "Enter a name.";
 "people.error-key-absent" = "The voice encryption key is missing. Restore it to read the saved samples, or delete those samples.";

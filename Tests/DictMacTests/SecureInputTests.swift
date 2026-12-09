@@ -270,6 +270,35 @@ final class SecureInputTests: IsolatedTestCase {
     keys.shutdown()
   }
 
+  @MainActor
+  func testExplicitRefreshProbesAccessibilityWhileStablePollingUsesCache() {
+    let secure = FakeSecureInput()
+    let accessibility = Box(true)
+    let probes = Box(0)
+    let tapEnabled = Box(false)
+    let keys = Hotkeys(
+      secureInput: secure.probe,
+      accessibility: {
+        probes.value += 1
+        return accessibility.value
+      },
+      tapDriver: fakeTapDriver(enabled: tapEnabled))
+    let services = AppServices(hotkeys: keys)
+    services.refreshPermissions()
+    XCTAssertEqual(probes.value, 1)
+    XCTAssertEqual(services.hotkeyStatus, .ready)
+
+    accessibility.value = false
+    services.refreshPermissions(force: false)
+    XCTAssertEqual(probes.value, 1)
+    XCTAssertEqual(services.hotkeyStatus, .ready)
+
+    services.refreshPermissions()
+    XCTAssertEqual(probes.value, 2)
+    XCTAssertEqual(services.hotkeyStatus, .accessibilityMissing)
+    keys.shutdown()
+  }
+
   func testSystemProbeAnswersWithoutChangingState() {
     let before = IsSecureEventInputEnabled()
     _ = SecureInputProbe.system.isEnabled()

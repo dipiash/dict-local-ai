@@ -571,6 +571,11 @@ struct WorkspaceView: View {
     }
   }
 
+  static func missingMicrophoneTag(selected: String, availableIDs: [String]) -> String? {
+    guard !selected.isEmpty, !availableIDs.contains(selected) else { return nil }
+    return selected
+  }
+
   private var microphoneSettings: some View {
     SettingsFormPage(
       title: L10n.text("settings.microphone"),
@@ -579,6 +584,12 @@ struct WorkspaceView: View {
       SettingsSection(L10n.text("settings.recording-source")) {
         Picker(L10n.text("settings.source"), selection: $preferences.microphone) {
           Text(L10n.text("settings.current-system-microphone")).tag("")
+          if let missing = Self.missingMicrophoneTag(
+            selected: preferences.microphone, availableIDs: microphones.map(\.id))
+          {
+            Text(L10n.text("audio.the-selected-microphone-is-unavailable"))
+              .tag(missing).disabled(true)
+          }
           ForEach(microphones) { microphone in Text(microphone.name).tag(microphone.id) }
         }
         .disabled(controller.dictation.phase == .recording)

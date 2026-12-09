@@ -68,8 +68,11 @@ actor AudioCapture: DictationCapturing {
     }
   }
   func start(deviceID: String, requestID: UUID) throws {
+    try Task.checkCancellation()
     stopEngine()
     activeRequestID = requestID
+    var didStart = false
+    defer { if !didStart { stop(requestID: requestID) } }
     let engine = AVAudioEngine()
     self.engine = engine
     erase()
@@ -111,7 +114,9 @@ actor AudioCapture: DictationCapturing {
     do {
       DiagnosticLog.shared.event("audio", "engine_start_begin")
       engine.prepare()
+      try Task.checkCancellation()
       try engine.start()
+      didStart = true
       DiagnosticLog.shared.event("audio", "engine_start_end")
       observer = NotificationCenter.default.addObserver(
         forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil

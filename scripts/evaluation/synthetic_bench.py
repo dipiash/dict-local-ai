@@ -35,6 +35,7 @@ SCORER_VERSION = 3
 SPEECH_METHOD = ('amplitude heuristic: a quiet run (|sample| <= 2% of the mix peak) of at least 0.1 s is a '
                  'pause; not independently annotated, so it cannot measure recall of quiet speech')
 DEFAULT_MIN_PAUSE = 0.1
+SAY_TIMEOUT_SECONDS = 60
 
 
 class DiarizationUnavailable(RuntimeError):
@@ -135,7 +136,10 @@ def say_command(profile, text, path, rate):
 
 def render_utterance(profile, text, rate, workdir):
     path = Path(workdir) / 'utterance.wav'
-    subprocess.run(say_command(profile, text, path, rate), check=True)
+    try:
+        subprocess.run(say_command(profile, text, path, rate), check=True, timeout=SAY_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f'Speech synthesis timed out after {SAY_TIMEOUT_SECONDS} seconds') from None
     with wave.open(str(path), 'rb') as audio:
         if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (rate, 1, 2):
             raise RuntimeError('say did not produce 16-bit mono audio at the requested rate')

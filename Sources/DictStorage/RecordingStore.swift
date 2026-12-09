@@ -533,6 +533,17 @@ public final class RecordingStore: RecordingHistoryRepository, @unchecked Sendab
     }
   }
 
+  public func historyChangeToken() throws -> HistoryChangeToken? {
+    lock.lock()
+    defer { lock.unlock() }
+    let stmt = try statement("PRAGMA data_version")
+    defer { sqlite3_finalize(stmt) }
+    guard sqlite3_step(stmt) == SQLITE_ROW else { throw fail("history revision") }
+    return HistoryChangeToken(
+      localChanges: sqlite3_total_changes64(database),
+      externalVersion: sqlite3_column_int64(stmt, 0))
+  }
+
   public func list(category: RecordingCategory? = nil) throws -> [RecordingSummary] {
     return try traced("list", "category=\(category?.rawValue ?? "all")") {
       lock.lock()

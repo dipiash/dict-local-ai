@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import unittest
 import zipfile
+from collections import Counter
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from unittest import mock
@@ -311,6 +312,35 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(models[0]["model"], "ultra")
         self.assertEqual(models[0]["size_bytes"], 100)
 
+    def test_linked_receipts_are_skipped(self):
+        for kind in ("symlink", "hardlink"):
+            with self.subTest(kind=kind):
+                fx = Fixture(self)
+                receipt = fx.data / "Models/receipts/ultra.json"
+                outside = fx.outside / "receipt.json"
+                receipt.rename(outside)
+                if kind == "symlink":
+                    receipt.symlink_to(outside)
+                else:
+                    os.link(outside, receipt)
+                snap, _, _ = fx.snapshot()
+                self.assertEqual(json.loads((snap / "models.json").read_text()), [])
+                self.assertEqual(json.loads((snap / "summary.json").read_text())
+                                 ["dropped"]["receipt_skipped"], 1)
+
+    def test_receipt_directory_symlink_is_skipped(self):
+        fx = Fixture(self)
+        receipts = fx.data / "Models/receipts"
+        moved = fx.outside / "receipts"
+        receipts.rename(moved)
+        receipts.symlink_to(moved, target_is_directory=True)
+        self.assertEqual(self.models(fx), [])
+
+    def test_oversized_receipt_is_skipped(self):
+        fx = Fixture(self)
+        fx.receipt("ultra", None, raw="x" * 1_000_001)
+        self.assertEqual(self.models(fx), [])
+
     def test_receipt_array_is_skipped_without_crash(self):
         fx = Fixture(self)
         fx.receipt("ultra", None, raw="[1, 2]")
@@ -334,6 +364,37 @@ class MetadataTests(unittest.TestCase):
                              "revision": "a" * 40, "localPath": str(fx.outside / UUID),
                              "sha256": {}, "format": 2})
         self.assertEqual(self.models(fx), [])
+
+    def test_model_scan_skips_symlinks_and_hardlinks(self):
+        fx = Fixture(self)
+        model = fx.data / "Models/Verified/ultra" / UUID
+        external = fx.outside / "outsidefileO1.bin"
+        (model / "link").symlink_to(fx.outside, target_is_directory=True)
+        os.link(external, model / "hardlink")
+        self.assertEqual(self.models(fx)[0]["size_bytes"], 100)
+
+    def test_model_scan_rejects_directory_replaced_by_symlink(self):
+        fx = Fixture(self)
+        model = fx.data / "Models/Verified/ultra" / UUID
+        nested = model / "nested"
+        nested.mkdir()
+        original_open = os.open
+
+        def swap_before_open(name, flags, *args, **kwargs):
+            if name == "nested" and kwargs.get("dir_fd") is not None:
+                nested.rename(fx.outside / "moved-nested")
+                nested.symlink_to(fx.outside, target_is_directory=True)
+            return original_open(name, flags, *args, **kwargs)
+
+        with mock.patch.object(bundle.os, "open", side_effect=swap_before_open):
+            self.assertEqual(bundle.model_info(fx.data, Counter()), [])
+
+    def test_model_scan_rejects_entry_limit(self):
+        fx = Fixture(self)
+        model = fx.data / "Models/Verified/ultra" / UUID
+        (model / "second.bin").write_bytes(b"x")
+        with mock.patch.object(bundle, "MODEL_TREE_MAX_ENTRIES", 1):
+            self.assertEqual(self.models(fx), [])
 
     def test_verified_or_models_folder_that_is_a_symlink_is_skipped(self):
         for name in ("Verified", ""):
@@ -367,6 +428,54 @@ class MetadataTests(unittest.TestCase):
         versions = self.versions(fx)
         self.assertIsNone(versions["app_version"])
         self.assertEqual(versions["app_build"], "7")
+
+    def test_linked_or_oversized_app_plist_is_ignored(self):
+        for kind in ("symlink", "hardlink", "oversized"):
+            with self.subTest(kind=kind):
+                fx = Fixture(self)
+                source = fx.app / "Contents/Info.plist"
+                if kind == "oversized":
+                    source.write_bytes(b"x" * 1_000_001)
+                else:
+                    moved = fx.outside / "Info.plist"
+                    source.rename(moved)
+                    if kind == "symlink":
+                        source.symlink_to(moved)
+                    else:
+                        os.link(moved, source)
+                versions = self.versions(fx)
+                self.assertIsNone(versions["app_version"])
+                self.assertIsNone(versions["app_build"])
+
+    def test_linked_app_directories_are_ignored(self):
+        for component in ("app", "contents", "parent"):
+            with self.subTest(component=component):
+                fx = Fixture(self)
+                if component == "parent":
+                    parent = fx.root / "linked-parent"
+                    parent.symlink_to(fx.root, target_is_directory=True)
+                    versions = bundle.app_versions(parent / fx.app.name)
+                else:
+                    source = fx.app if component == "app" else fx.app / "Contents"
+                    moved = fx.outside / component
+                    source.rename(moved)
+                    source.symlink_to(moved, target_is_directory=True)
+                    versions = self.versions(fx)
+                self.assertIsNone(versions["app_version"])
+                self.assertIsNone(versions["app_build"])
+
+    @unittest.skipUnless(bundle.sys.platform == "darwin", "macOS system aliases")
+    def test_macos_system_aliases_are_accepted(self):
+        fx = Fixture(self)
+        root = str(fx.root)
+        if root.startswith("/private/var/"):
+            alias = "/var" + root[len("/private/var"):]
+        elif root.startswith("/private/tmp/"):
+            alias = "/tmp" + root[len("/private/tmp"):]
+        else:
+            self.skipTest("temporary directory does not use a system alias")
+        self.assertEqual(bundle.app_versions(Path(alias) / fx.app.name)["app_version"], "1.2.3")
+        self.assertEqual(bundle.model_info(Path(alias) / fx.data.name, Counter())[0]["model"], "ultra")
 
 
 class PackTests(unittest.TestCase):
