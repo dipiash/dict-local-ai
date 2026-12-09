@@ -10,6 +10,7 @@ import pathlib
 import random
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -71,6 +72,14 @@ class LayoutTests(unittest.TestCase):
 
 
 class AudioTests(unittest.TestCase):
+    def test_synthesis_timeout_does_not_expose_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(bench.subprocess, 'run', side_effect=subprocess.TimeoutExpired('secret', 60)) as run:
+                with self.assertRaisesRegex(RuntimeError, 'Speech synthesis timed out') as error:
+                    bench.render_utterance({'voice': 'Samantha', 'rate': 175}, 'secret', 16000, directory)
+                self.assertNotIn('secret', str(error.exception))
+                self.assertEqual(run.call_args.kwargs['timeout'], bench.SAY_TIMEOUT_SECONDS)
+
     def test_trim_silence_keeps_only_voiced_span(self):
         samples = array.array('h', [0] * 10 + [1000, -2000, 1500] + [0] * 7)
         self.assertEqual(list(bench.trim_silence(samples)), [1000, -2000, 1500])

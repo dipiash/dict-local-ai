@@ -132,6 +132,18 @@ final class DictationMatchWiringTests: IsolatedTestCase {
     try? FileManager.default.removeItem(at: folder)
   }
 
+  func testReleaseBeforePipelinePreparationCancelsHoldDictation() async {
+    await withFolder { folder in
+      let scene = scene(failFirst: false, folder: folder)
+      scene.session.start(handsFree: false)
+      scene.session.finish()
+      XCTAssertEqual(scene.session.phase, .idle)
+      await Task.yield()
+      XCTAssertEqual(scene.session.phase, .idle)
+      XCTAssertEqual(scene.matched.withLock { $0.count }, 0)
+    }
+  }
+
   func testASavedDictationStartsTheMatchAndTheResultDoesNotWaitForIt() async {
     await withFolder { folder in
       let scene = scene(failFirst: false, folder: folder)

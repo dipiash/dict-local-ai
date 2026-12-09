@@ -60,16 +60,21 @@ final class Hotkeys {
     updateShortcutAppFocus()
   }
 
-  var isInstalled: Bool {
-    guard accessibility(), let tap else { return false }
-    return tap.isEnabled
+  func accessibilityGranted() -> Bool { accessibility() }
+
+  var isInstalled: Bool { isInstalled(accessibilityGranted: accessibility()) }
+
+  func isInstalled(accessibilityGranted: Bool) -> Bool {
+    accessibilityGranted && (tap?.isEnabled ?? false)
   }
 
   var secureInputStatus: SecureInputStatus { secureInput.status }
 
-  var status: HotkeyStatus {
+  var status: HotkeyStatus { status(accessibilityGranted: accessibility()) }
+
+  func status(accessibilityGranted: Bool) -> HotkeyStatus {
     HotkeyStatus.classify(
-      accessibility: accessibility(), tapRunning: tap?.isRunning ?? false,
+      accessibility: accessibilityGranted, tapRunning: tap?.isRunning ?? false,
       tapEnabled: tap?.isEnabled ?? false, secureInput: secureInput.status.active)
   }
 
@@ -92,7 +97,11 @@ final class Hotkeys {
   }
 
   @discardableResult func install() -> Bool {
-    guard accessibility() else {
+    install(accessibilityGranted: accessibility())
+  }
+
+  @discardableResult func install(accessibilityGranted: Bool) -> Bool {
+    guard accessibilityGranted else {
       shutdown()
       return false
     }

@@ -118,6 +118,8 @@ final class HistoryStore: ObservableObject {
   }
 
   private var historyLoadRevision = 0
+  private var lastHistoryToken: HistoryChangeToken?
+  private var maintenanceRunning = false
   private var historyReadFailure: String?
   private enum FailureSource { case draft, save, delete, clear, rename }
   private var operationFailure: (source: FailureSource, message: String)?
@@ -140,16 +142,17 @@ final class HistoryStore: ObservableObject {
     let history = history
     Task {
       let result = await Task.detached(priority: .userInitiated) {
-        Result { try history.recent() }
+        Result { try history.recentSnapshot() }
       }.value
       guard current == historyLoadRevision else { return }
       switch result {
-      case .success(let recent):
-        entries = recent
+      case .success(let snapshot):
+        lastHistoryToken = snapshot.token
+        if entries != snapshot.entries { entries = snapshot.entries }
         reloadDraftIfStale()
-        if error == historyReadFailure { error = nil }
+        if error == historyReadFailure, error != nil { error = nil }
         historyReadFailure = nil
-        DiagnosticLog.shared.event("history", "reload", "count=\(recent.count)")
+        DiagnosticLog.shared.event("history", "reload", "count=\(snapshot.entries.count)")
       case .failure(let error):
         DiagnosticLog.shared.event("history", "reload_failed", "error_type=\(type(of: error))")
         let message = L10n.text("history.could-not-read-history", L10n.error(error))
@@ -293,5 +296,23 @@ final class HistoryStore: ObservableObject {
     }
   }
 
-  func prune() { reload() }
+  func prune() {
+    guard !maintenanceRunning else { return }
+    maintenanceRunning = true
+    let history = history
+    let revision = historyLoadRevision
+    Task {
+      let result = await Task.detached(priority: .utility) {
+        Result { try history.maintain() }
+      }.value
+      maintenanceRunning = false
+      guard revision == historyLoadRevision else { return }
+      switch result {
+      case .success(let token):
+        if token == nil || token != lastHistoryToken || historyReadFailure != nil { reload() }
+      case .failure:
+        reload()
+      }
+    }
+  }
 }

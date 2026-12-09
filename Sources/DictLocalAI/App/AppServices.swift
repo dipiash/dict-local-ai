@@ -78,7 +78,9 @@ final class AppServices: ObservableObject {
     if source != .sidebar {
       UsageTelemetry.navigationRequested(to: section, source: source)
     }
-    let decision = router.request(section, historyHasUnsavedEdits: history.draftDirty)
+    var next = router
+    let decision = next.request(section, historyHasUnsavedEdits: history.draftDirty)
+    if next != router { router = next }
     if decision == .confirmationRequired {
       pendingNavigationSource = source
       DiagnosticLog.shared.event("history-ui", "navigation_blocked_unsaved")
@@ -88,12 +90,21 @@ final class AppServices: ObservableObject {
   }
 
   func reopenWorkspace(source: UsageTelemetry.Source = .dock) {
-    logNavigation(router.reopen(), source: source)
+    var next = router
+    let decision = next.reopen()
+    if next != router { router = next }
+    logNavigation(decision, source: source)
   }
 
-  func closeWorkspace() { router.close() }
+  func closeWorkspace() {
+    guard router.isOpen else { return }
+    router.close()
+  }
 
-  func cancelPendingNavigation() { router.cancelPending() }
+  func cancelPendingNavigation() {
+    guard router.pendingSection != nil else { return }
+    router.cancelPending()
+  }
 
   func resolvePendingNavigation(save: Bool) {
     guard let requested = router.pendingSection else { return }
@@ -174,6 +185,7 @@ final class AppServices: ObservableObject {
 
   private var lastHotkeyInstallAttempt: TimeInterval = -.infinity
   private var didLogInitialPermissions = false
+  private var permissionRefreshPolicy = PermissionRefreshPolicy()
 
   private func reportProgress(_ value: Double?, _ message: String) {
     progress = value
@@ -325,35 +337,40 @@ final class AppServices: ObservableObject {
   }
 
   func openPrivacy(_ anchor: String) { SystemPermissions.openPrivacy(anchor) }
-  func refreshPermissions() {
+  func refreshPermissions(force: Bool = true) {
     let previous = (
       microphoneStatus, accessibilityGranted,
       inputMonitoringGranted, hotkeysReady, secureInputActive, hotkeyStatus
     )
-    let microphone = SystemPermissions.microphone
-    if microphoneStatus != microphone { microphoneStatus = microphone }
-    let accessibility = SystemPermissions.accessibility
-    if accessibilityGranted != accessibility {
-      accessibilityGranted = accessibility
-      accessibilityRequested = false
-      if !accessibility { hotkeys.shutdown() }
-    }
-    let inputMonitoring = SystemPermissions.inputMonitoring
-    if inputMonitoringGranted != inputMonitoring {
-      inputMonitoringGranted = inputMonitoring
-      inputMonitoringRequested = false
-    }
-    var keysReady = hotkeys.isInstalled
     let now = ProcessInfo.processInfo.systemUptime
-    if !keysReady, now - lastHotkeyInstallAttempt >= 5 {
-      lastHotkeyInstallAttempt = now
-      keysReady = hotkeys.install()
-    }
-    if hotkeysReady != keysReady { hotkeysReady = keysReady }
     hotkeys.pollSecureInput()
     let secureInput = hotkeys.secureInputStatus.active
     if secureInputActive != secureInput { secureInputActive = secureInput }
-    let status = hotkeys.status
+    let stable =
+      accessibilityGranted && hotkeys.isInstalled(accessibilityGranted: accessibilityGranted)
+      && !accessibilityRequested && !inputMonitoringRequested
+    if permissionRefreshPolicy.shouldProbe(now: now, force: force, stable: stable) {
+      let microphone = SystemPermissions.microphone
+      if microphoneStatus != microphone { microphoneStatus = microphone }
+      let accessibility = hotkeys.accessibilityGranted()
+      if accessibilityGranted != accessibility {
+        accessibilityGranted = accessibility
+        accessibilityRequested = false
+        if !accessibility { hotkeys.shutdown() }
+      }
+      let inputMonitoring = SystemPermissions.inputMonitoring
+      if inputMonitoringGranted != inputMonitoring {
+        inputMonitoringGranted = inputMonitoring
+        inputMonitoringRequested = false
+      }
+    }
+    var keysReady = hotkeys.isInstalled(accessibilityGranted: accessibilityGranted)
+    if accessibilityGranted, !keysReady, now - lastHotkeyInstallAttempt >= 5 {
+      lastHotkeyInstallAttempt = now
+      keysReady = hotkeys.install(accessibilityGranted: accessibilityGranted)
+    }
+    if hotkeysReady != keysReady { hotkeysReady = keysReady }
+    let status = hotkeys.status(accessibilityGranted: accessibilityGranted)
     if hotkeyStatus != status { hotkeyStatus = status }
     let changed =
       previous.0 != microphoneStatus || previous.1 != accessibilityGranted

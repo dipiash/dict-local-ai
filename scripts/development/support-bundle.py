@@ -273,21 +273,56 @@ class Filter:
         return out + "\n", event
 
 
+MAX_LOG_INPUT_BYTES = 2 * 1024 * 1024
+MAX_LOG_LINE_BYTES = 16 * 1024
+MAX_BUNDLE_LOG_BYTES = 16 * 1024 * 1024
+
+
 def collect_logs(logs_dir, flt, max_sessions):
-    files = sorted((p for p in logs_dir.glob("session-*.log") if p.is_file() and not p.is_symlink()),
-                   key=lambda p: p.name, reverse=True)[:max_sessions]
-    entries, events = [], Counter()
-    for index, source in enumerate(reversed(files), start=1):
-        counts, lines = Counter(), []
-        with source.open("r", encoding="utf-8", errors="replace") as handle:
-            for raw in handle:
-                cleaned, event = flt.line(raw, counts)
-                if cleaned:
-                    lines.append(cleaned)
-                    events[event] += 1
-        entries.append({"name": f"logs/session-{index:02d}.log", "content": "".join(lines),
-                        "dropped": dict(counts)})
-    return entries, events
+    try:
+        directory = os.open(logs_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise Refusal("Cannot open log directory safely") from exc
+    try:
+        files = sorted((name for name in os.listdir(directory)
+                        if name.startswith("session-") and name.endswith(".log")),
+                       reverse=True)[:max_sessions]
+        entries, events = [], Counter()
+        budget = min(MAX_LOG_INPUT_BYTES, MAX_BUNDLE_LOG_BYTES // max(1, len(files)))
+        for index, source in enumerate(reversed(files), start=1):
+            counts, lines = Counter(), []
+            try:
+                fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                             dir_fd=directory)
+            except OSError:
+                counts["source_skipped"] += 1
+            else:
+                with os.fdopen(fd, "rb") as handle:
+                    metadata = os.fstat(handle.fileno())
+                    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+                        counts["source_skipped"] += 1
+                    else:
+                        consumed = 0
+                        while consumed < budget:
+                            limit = min(MAX_LOG_LINE_BYTES + 1, budget - consumed)
+                            raw = handle.readline(limit)
+                            if not raw:
+                                break
+                            consumed += len(raw)
+                            if len(raw) > MAX_LOG_LINE_BYTES or not raw.endswith(b"\n"):
+                                counts["source_truncated"] += 1
+                                break
+                            cleaned, event = flt.line(raw.decode("utf-8", errors="replace"), counts)
+                            if cleaned:
+                                lines.append(cleaned)
+                                events[event] += 1
+                        if metadata.st_size > consumed and consumed >= budget:
+                            counts["source_truncated"] += 1
+            entries.append({"name": f"logs/session-{index:02d}.log", "content": "".join(lines),
+                            "dropped": dict(counts)})
+        return entries, events
+    finally:
+        os.close(directory)
 
 
 def version_text(value):
@@ -295,16 +330,60 @@ def version_text(value):
     return value if ok else None
 
 
+def open_directory_chain(path):
+    """Open directory components without links, except macOS's standard aliases."""
+    absolute = os.path.abspath(path)
+    if sys.platform == "darwin":
+        for alias, destination in (("/tmp", "/private/tmp"), ("/var", "/private/var")):
+            if absolute == alias or absolute.startswith(alias + "/"):
+                try:
+                    if os.path.normpath(os.path.join("/", os.readlink(alias))) == destination:
+                        absolute = destination + absolute[len(alias):]
+                except OSError:
+                    pass
+                break
+    components = Path(absolute).parts
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(components[0], flags)
+    try:
+        for component in components[1:]:
+            child = os.open(component, flags, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        return parent
+    except BaseException:
+        os.close(parent)
+        raise
+
+
 def app_versions(app):
     machine = platform.machine()
     info = {"macos": version_text(platform.mac_ver()[0]),
             "arch": machine if machine in ("arm64", "x86_64") else None}
+    descriptors = []
     try:
-        with (app / "Contents/Info.plist").open("rb") as handle:
-            data = plistlib.load(handle)
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        parent = open_directory_chain(app)
+        descriptors.append(parent)
+        parent = os.open("Contents", flags, dir_fd=parent)
+        descriptors.append(parent)
+        fd = os.open("Info.plist", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, "rb") as handle:
+            metadata = os.fstat(handle.fileno())
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+                raise ValueError("unsafe app metadata")
+            if metadata.st_size > 1_000_000:
+                raise ValueError("app metadata too large")
+            raw = handle.read(1_000_001)
+            if len(raw) > 1_000_000:
+                raise ValueError("app metadata too large")
+        data = plistlib.loads(raw)
         data = data if isinstance(data, dict) else {}
     except (OSError, plistlib.InvalidFileException, ValueError):
         data = {}
+    finally:
+        for fd in reversed(descriptors):
+            os.close(fd)
     info["app_version"] = version_text(data.get("CFBundleShortVersionString"))
     info["app_build"] = version_text(data.get("CFBundleVersion"))
     return info
@@ -313,23 +392,71 @@ def app_versions(app):
 MODEL_REPOSITORIES = {"ultra": "FluidInference/parakeet-ultra-coreml",
                       "nemotron": "FluidInference/nemotron-3-diarization-coreml"}
 
+MODEL_TREE_MAX_ENTRIES = 200_000
+MODEL_TREE_MAX_DEPTH = 64
+MODEL_TREE_MAX_BYTES = 10**12
+
 
 def tree_size(base):
-    total = 0
-    for folder, dirs, files in os.walk(base, followlinks=False):
-        dirs[:] = [d for d in dirs if not (Path(folder) / d).is_symlink()]
-        for name in files:
-            try:
-                total += (Path(folder) / name).lstat().st_size
-            except OSError:
-                pass
+    total, count = 0, 0
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+    def visit(directory, depth):
+        nonlocal total, count
+        if depth > MODEL_TREE_MAX_DEPTH:
+            raise ValueError("model tree is too deep")
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                count += 1
+                if count > MODEL_TREE_MAX_ENTRIES:
+                    raise ValueError("model tree has too many entries")
+                metadata = entry.stat(follow_symlinks=False)
+                if stat.S_ISDIR(metadata.st_mode):
+                    child = os.open(entry.name, flags, dir_fd=directory)
+                    try:
+                        opened = os.fstat(child)
+                        if (opened.st_dev, opened.st_ino) != (metadata.st_dev, metadata.st_ino):
+                            raise ValueError("model directory changed during scan")
+                        visit(child, depth + 1)
+                    finally:
+                        os.close(child)
+                elif stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1:
+                    total += metadata.st_size
+                    if total > MODEL_TREE_MAX_BYTES:
+                        raise ValueError("model tree is too large")
+
+    directory = open_directory_chain(base)
+    try:
+        visit(directory, 0)
+    finally:
+        os.close(directory)
     return total
 
 
-def read_receipt(path, name):
-    if path.stat().st_size > 1_000_000:
-        raise ValueError("receipt too large")
-    data = json.loads(path.read_text(encoding="utf-8"))
+def read_receipt(data_dir, name):
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptors = []
+    try:
+        parent = open_directory_chain(data_dir)
+        descriptors.append(parent)
+        for component in ("Models", "receipts"):
+            parent = os.open(component, flags, dir_fd=parent)
+            descriptors.append(parent)
+        fd = os.open(f"{name}.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                     dir_fd=parent)
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError("unsafe receipt")
+            if info.st_size > 1_000_000:
+                raise ValueError("receipt too large")
+            raw = handle.read(1_000_001)
+            if len(raw) > 1_000_000:
+                raise ValueError("receipt too large")
+        data = json.loads(raw.decode("utf-8"))
+    finally:
+        for fd in reversed(descriptors):
+            os.close(fd)
     revision, fmt, digests = data["revision"], data["format"], data["sha256"]
     if (data["repository"] != MODEL_REPOSITORIES[name] or not isinstance(revision, str)
             or not HEX40.match(revision) or type(fmt) is not int or not 0 <= fmt < 100
@@ -341,13 +468,16 @@ def read_receipt(path, name):
 def model_info(data_dir, counts):
     models, verified = [], data_dir / "Models/Verified"
     for name in sorted(MODEL_REPOSITORIES):
-        receipt = data_dir / "Models/receipts" / f"{name}.json"
-        if not receipt.is_file():
+        try:
+            data, revision, fmt, files = read_receipt(data_dir, name)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+            counts["receipt_skipped"] += 1
             continue
         try:
             if verified.resolve(strict=True) != data_dir.resolve() / "Models/Verified":
                 raise ValueError("models folder")
-            data, revision, fmt, files = read_receipt(receipt, name)
             folder, root = verified / name, verified.resolve(strict=True)
             if folder.is_symlink() or folder.resolve(strict=True).parent != root:
                 raise ValueError("model folder")
@@ -391,30 +521,57 @@ def digest(items):
     return h.hexdigest()
 
 
-def read_snapshot(directory):
-    """Read every expected regular file once, without following links; refuse anything else."""
-    items = []
-    with os.scandir(directory) as top:
-        entries = [(e.name, e) for e in top]
-    for name, entry in entries:
-        paths = []
-        if name == "logs" and entry.is_dir(follow_symlinks=False):
-            paths = [f"logs/{e.name}" for e in os.scandir(Path(directory) / "logs")]
-        else:
-            paths = [name]
-        for rel in paths:
-            if not SNAPSHOT_NAME.match(rel):
-                raise Refusal(f"Unexpected item in snapshot: {rel}")
-            try:
-                fd = os.open(Path(directory) / rel, os.O_RDONLY | os.O_NOFOLLOW)
-            except OSError:
-                raise Refusal(f"Cannot open without following links: {rel}")
-            with os.fdopen(fd, "rb") as handle:
-                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                    raise Refusal(f"Not a regular file: {rel}")
-                items.append((rel, handle.read()))
-    return items
+MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
+MAX_SNAPSHOT_FILES = 103
 
+
+def read_snapshot(directory):
+    """Read bounded, regular snapshot members through opened directory descriptors."""
+    items = []
+    remaining = MAX_SNAPSHOT_BYTES
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+    def read_member(parent, name, rel):
+        nonlocal remaining
+        if not SNAPSHOT_NAME.fullmatch(rel) or len(items) >= MAX_SNAPSHOT_FILES:
+            raise Refusal("Unexpected snapshot member")
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        except OSError as exc:
+            raise Refusal("Cannot open snapshot member without following links") from exc
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise Refusal("Snapshot member must be a regular, unlinked file")
+            if info.st_size > remaining:
+                raise Refusal("Snapshot exceeds the input limit")
+            data = handle.read(remaining + 1)
+            if len(data) > remaining:
+                raise Refusal("Snapshot exceeds the input limit")
+            remaining -= len(data)
+            items.append((rel, data))
+
+    try:
+        top = os.open(directory, flags)
+    except OSError as exc:
+        raise Refusal("Cannot open snapshot directory safely") from exc
+    try:
+        for name in sorted(os.listdir(top)):
+            if name == "logs":
+                try:
+                    logs = os.open(name, flags, dir_fd=top)
+                except OSError as exc:
+                    raise Refusal("Cannot open snapshot logs directory safely") from exc
+                try:
+                    for entry in sorted(os.listdir(logs)):
+                        read_member(logs, entry, f"logs/{entry}")
+                finally:
+                    os.close(logs)
+            else:
+                read_member(top, name, name)
+    finally:
+        os.close(top)
+    return items
 
 def protected_dirs(args):
     candidates = [args.logs_dir, args.data_dir, DEFAULT_LOGS, DEFAULT_DATA,
@@ -467,7 +624,7 @@ def preview(directory, items, per_file):
 
 
 LOG_ERRORS = ("line_not_in_schema", "line_bad_time", "field_dropped", "line_dropped_name",
-              "receipt_skipped")
+              "receipt_skipped", "source_skipped", "source_truncated")
 
 
 def text_of(data, name):

@@ -2,6 +2,8 @@
 
 Speech recognition and diarization run on the Mac. Model installation contacts Hugging Face; source builds retrieve dependencies and development tools. There is no application telemetry service. Local diagnostic logs can contain operational metadata and errors; review them before sharing. The support-bundle command creates an allowlisted, redacted preview and requires confirmation before packaging.
 
+At startup, the app removes eligible closed session logs older than 30 days and limits eligible closed session logs to 128 MiB, keeping newer files first. It leaves the current session, potentially active sessions, and unrelated files alone. This is not a limit on active logs or all diagnostic files. Support previews bound the amount read from each session and may report truncated or skipped inputs; inspect the preview before sharing.
+
 ## Storage and permissions
 
 Application data is under `~/Library/Application Support/Dict Local AI/`, logs are under `~/Library/Logs/Dict Local AI/`, and preferences use macOS storage. History may contain text and mono 16 kHz Apple Lossless audio from dictation, meetings and imported files. History text and audio are retained for 30 days by default; review Storage settings for retention and audio options. Deleting a record removes its app-owned audio; imported source files and explicit exports remain under user control. Logs have separate storage. Clipboard fallback places recognized text in the system pasteboard, which other authorized applications or system clipboard features may access.

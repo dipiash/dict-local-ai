@@ -364,9 +364,14 @@ private struct MergePersonSheet: View {
 
   private var targets: [PersonRow] { model.rows.filter { $0.id != source.id } }
 
+  private var validTarget: UUID? {
+    target.flatMap { id in targets.contains { $0.id == id } ? id : nil }
+  }
+
   private var conflicts: Int? {
-    model.mergePreview.flatMap {
-      $0.source == source.id && $0.target == target ? $0.conflicts : nil
+    guard let validTarget else { return nil }
+    return model.mergePreview.flatMap {
+      $0.source == source.id && $0.target == validTarget ? $0.conflicts : nil
     }
   }
 
@@ -374,7 +379,13 @@ private struct MergePersonSheet: View {
     VStack(alignment: .leading, spacing: DesignTokens.Spacing.m) {
       Text(L10n.text("people.merge-title", source.name)).font(DesignTokens.Typography.section)
       Text(L10n.text("people.merge-explain")).font(AppStyle.caption).foregroundStyle(.secondary)
-      Picker(L10n.text("people.merge-target"), selection: $target) {
+      Picker(
+        L10n.text("people.merge-target"),
+        selection: Binding(
+          get: { validTarget }, set: { target = $0 }
+        )
+      ) {
+        Text(L10n.text("people.select-profile")).tag(nil as UUID?)
         ForEach(targets) { Text($0.name).tag(Optional($0.id)) }
       }
       .disabled(model.busy)
@@ -388,7 +399,7 @@ private struct MergePersonSheet: View {
         Spacer()
         Button(L10n.text("people.cancel"), role: .cancel) { dismiss() }
         Button(L10n.text("people.merge-confirm")) {
-          guard let target else { return }
+          guard let target = validTarget else { return }
           Task {
             if await model.confirmMerge(source: source.id, target: target) == .done { dismiss() }
           }
@@ -400,8 +411,8 @@ private struct MergePersonSheet: View {
     .padding(DesignTokens.Spacing.l)
     .frame(minWidth: 420)
     .onAppear { target = targets.first?.id }
-    .task(id: target) {
-      guard let target else { return }
+    .task(id: validTarget) {
+      guard let target = validTarget else { return }
       await model.loadMergePreview(source: source.id, target: target)
     }
     .onDisappear { model.clearPreviews() }

@@ -68,9 +68,24 @@ public protocol RecordingHistoryRepository: RecordingWriter {
   func delete(_ id: UUID) throws
   func deleteAll(category: RecordingCategory?) throws
   func prune(retentionDays: Int, now: Date) throws
+  func historyChangeToken() throws -> HistoryChangeToken?
   func audioUsage() -> AudioStorageUsage
   /// `active` is read once under the store lock; the 60 s age window keeps a recording that starts later.
   func clearSavedAudio(active: () -> Set<String>) throws -> AudioCleanupResult
+}
+
+public struct HistoryChangeToken: Equatable, Sendable {
+  public let localChanges: Int64
+  public let externalVersion: Int64
+
+  public init(localChanges: Int64, externalVersion: Int64) {
+    self.localChanges = localChanges
+    self.externalVersion = externalVersion
+  }
+}
+
+extension RecordingHistoryRepository {
+  public func historyChangeToken() throws -> HistoryChangeToken? { nil }
 }
 
 public enum RecordingRetention {
@@ -85,9 +100,22 @@ public struct RecordingHistory: Sendable {
   }
 
   public func recent(now: Date = Date()) throws -> [RecordingSummary] {
+    try recentSnapshot(now: now).entries
+  }
+
+  public func recentSnapshot(now: Date = Date()) throws -> (
+    entries: [RecordingSummary], token: HistoryChangeToken?
+  ) {
     let store = try repository()
     try store.prune(retentionDays: RecordingRetention.days, now: now)
-    return try store.list(category: nil)
+    let token = try? store.historyChangeToken()
+    return (try store.list(category: nil), token)
+  }
+
+  public func maintain(now: Date = Date()) throws -> HistoryChangeToken? {
+    let store = try repository()
+    try store.prune(retentionDays: RecordingRetention.days, now: now)
+    return try store.historyChangeToken()
   }
 
   public func load(_ id: UUID) throws -> FileTranscript? {

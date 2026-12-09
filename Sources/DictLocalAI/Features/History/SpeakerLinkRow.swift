@@ -8,7 +8,7 @@ struct SpeakerLinkRow: View {
   @ObservedObject var samples: HistoryVoiceSampleModel
   let sampleSource: SpeakerSampleSource
   @State private var newName = ""
-  @State private var choice: UUID?
+  @State private var choice: PersonSelection?
   @State private var agreed = false
 
   static func suggestionTexts(
@@ -18,6 +18,17 @@ struct SpeakerLinkRow: View {
       format("speaker-link.suggested", [name]), format("speaker-link.accept", [name]),
       format("speaker-link.not-this", [name])
     )
+  }
+
+  struct PersonSelection {
+    let context: SpeakerLinkContext?
+    let offered: UUID
+    let chosen: UUID?
+
+    func value(context: SpeakerLinkContext?, offered: UUID, enabled: [UUID]) -> UUID? {
+      let requested = self.context == context && self.offered == offered ? chosen : offered
+      return requested.flatMap { enabled.contains($0) ? $0 : nil }
+    }
   }
 
   private var link: SpeakerSlotLink { model.link(for: slot, on: context) }
@@ -170,11 +181,21 @@ struct SpeakerLinkRow: View {
   }
 
   private var chosenPersonFields: some View {
+    let people = model.people.filter(\.enabled)
     let selection = Binding<UUID?>(
-      get: { choice ?? model.preselected?.person.id }, set: { choice = $0 })
+      get: {
+        guard let offered = model.preselected?.person.id else { return nil }
+        let current = choice ?? PersonSelection(context: context, offered: offered, chosen: offered)
+        return current.value(context: context, offered: offered, enabled: people.map(\.id))
+      },
+      set: { selected in
+        guard let offered = model.preselected?.person.id else { return }
+        choice = PersonSelection(context: context, offered: offered, chosen: selected)
+      })
     return HStack(spacing: DesignTokens.Spacing.xs) {
       Picker("", selection: selection) {
-        ForEach(model.people.filter(\.enabled)) { person in
+        Text(L10n.text("people.select-profile")).tag(nil as UUID?).disabled(true)
+        ForEach(people) { person in
           Text(person.name).tag(Optional(person.id))
         }
       }
