@@ -28,6 +28,8 @@ def score(record):
     times=sorted(set(re)|set(he)|{0,duration})
     r,h=collections.Counter(),collections.Counter()
     overlap=collections.Counter()
+    exclusive_reference=collections.defaultdict(set)
+    exclusive_hypothesis=collections.defaultdict(set)
     reference_time=miss=fa=confusion_potential=0.
     for t,next_t in zip(times,times[1:]):
         for active,events in ((r,re),(h,he)):
@@ -40,6 +42,10 @@ def score(record):
         miss+=max(0,len(r)-len(h))*dt
         fa+=max(0,len(h)-len(r))*dt
         confusion_potential+=min(len(r),len(h))*dt
+        if len(r)==len(h)==1 and dt>0:
+            a,b=next(iter(r)),next(iter(h))
+            exclusive_reference[a].add(b)
+            exclusive_hypothesis[b].add(a)
         for a in r:
             for b in h: overlap[(a,b)]+=dt
     rs=sorted({s['speaker'] for s in record['reference']})
@@ -57,7 +63,14 @@ def score(record):
     correct=best(0,0)
     confusion=max(0.,confusion_potential-correct)
     error=miss+fa+confusion
-    return {'reference_speaker_seconds':reference_time,'miss_seconds':miss,'false_alarm_seconds':fa,'confusion_seconds':confusion,'error_speaker_seconds':error,'der':error/reference_time if reference_time else None}
+    return {'reference_speaker_seconds':reference_time,'miss_seconds':miss,
+            'false_alarm_seconds':fa,'confusion_seconds':confusion,
+            'error_speaker_seconds':error,'der':error/reference_time if reference_time else None,
+            'reference_labels':len(rs),'hypothesis_labels':len(hs),
+            'extra_hypothesis_labels':max(0,len(hs)-len(rs)),
+            'missing_hypothesis_labels':max(0,len(rs)-len(hs)),
+            'split_reference_labels':sum(len(v)>1 for v in exclusive_reference.values()),
+            'merged_hypothesis_labels':sum(len(v)>1 for v in exclusive_hypothesis.values())}
 
 
 def score_corpus(records):

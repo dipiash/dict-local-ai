@@ -43,12 +43,14 @@ public struct ModelSetup<Environment: ModelSetupEnvironment> {
   ) async {
     environment.setOffline(true)
     for kind in kinds {
+      guard !Task.isCancelled else { return }
       guard let receipt = environment.readReceipt(for: kind) else { continue }
       report(kind, .checking)
       guard let directory = await environment.verifiedDirectory(for: kind, receipt: receipt) else {
         report(kind, .invalidReceipt)
         continue
       }
+      guard !Task.isCancelled else { return }
       do {
         try await environment.activate(kind, directory: directory, receipt: nil)
         report(kind, .loaded)

@@ -48,7 +48,10 @@ final class AppServices: ObservableObject {
         DiagnosticLog.shared.event("mcp", $0)
       }
       if !active {
-        Task { @MainActor [weak self] in self?.files.resume() }
+        Task { @MainActor [weak self] in
+          self?.startPendingModelRestore()
+          self?.files.resume()
+        }
       }
     }
     let service = Self.peopleService
@@ -193,13 +196,19 @@ final class AppServices: ObservableObject {
   }
 
   private var restoring = false
+  private var restoreQueue = ModelRestoreQueue()
+  private var restoreTask: Task<Void, Never>?
+  private var modelShutdown = false
   private lazy var installs: ModelInstallScheduler = ModelInstallScheduler(
     install: { [weak self] in await self?.performInstall($0) ?? false },
     voiceReady: { [weak self] in self?.voiceModelsReady == true },
     didChange: { [weak self] in
       guard let self else { return }
       installing = installs.running || restoring
-      if !installs.running { installingModel = nil }
+      if !installs.running {
+        installingModel = nil
+        startPendingModelRestore()
+      }
       objectWillChange.send()
     })
 
@@ -211,37 +220,65 @@ final class AppServices: ObservableObject {
   }
 
   func restoreModels() {
-    guard !installing else { return }
-    installing = true
+    restoreQueue.requestStartup()
+    startPendingModelRestore()
+  }
+
+  func requestSpeakerModels() {
+    guard !modelShutdown, !speakerModelsReady else { return }
+    restoreQueue.requestSpeakerModels()
+    startPendingModelRestore()
+  }
+
+  private func startPendingModelRestore() {
+    guard !modelShutdown, !restoring, !installs.running, modes.active == nil,
+      restoreQueue.hasPending
+    else { return }
     restoring = true
-    Task { @MainActor in
+    installing = true
+    restoreTask = Task { @MainActor [weak self] in
+      guard let self else { return }
       defer {
-        restoring = false
-        installing = false
+        self.restoring = false
+        self.installing = self.installs.running
+        self.restoreTask = nil
       }
-      await modelSetup.restore(ManagedModel.allCases) { kind, event in
-        switch event {
-        case .checking:
-          reportProgress(nil, L10n.text("models.checking-local-files", kind.title))
-        case .invalidReceipt:
-          DiagnosticLog.shared.event(
-            "models", "receipt_verification_failed", "model=\(kind.rawValue)")
-        case .loaded:
-          markModelReady(kind)
-          DiagnosticLog.shared.event("models", "restored", "model=\(kind.rawValue)")
-        case .failed(let error):
-          DiagnosticLog.shared.event(
-            "models", "restore_failed", "model=\(kind.rawValue) error_type=\(type(of: error))")
+      while !Task.isCancelled, self.modes.active == nil,
+        let kind = self.restoreQueue.takeNext()
+      {
+        if self.isModelReady(kind) { continue }
+        await self.modelSetup.restore([kind]) { kind, event in
+          switch event {
+          case .checking:
+            self.reportProgress(nil, L10n.text("models.checking-local-files", kind.title))
+          case .invalidReceipt:
+            DiagnosticLog.shared.event(
+              "models", "receipt_verification_failed", "model=\(kind.rawValue)")
+          case .loaded:
+            self.markModelReady(kind)
+            DiagnosticLog.shared.event("models", "restored", "model=\(kind.rawValue)")
+          case .failed(let error):
+            DiagnosticLog.shared.event(
+              "models", "restore_failed", "model=\(kind.rawValue) error_type=\(type(of: error))")
+          }
         }
       }
-      reportProgress(
+      self.reportProgress(
         nil,
         L10n.text(
           "models.local-status",
-          L10n.text(ready ? "common.ready" : "common.not-ready"),
-          L10n.text(speakerModelsReady ? "common.ready" : "common.not-ready"))
-          + (ready && speakerModelsReady
+          L10n.text(self.ready ? "common.ready" : "common.not-ready"),
+          L10n.text(self.speakerModelsReady ? "common.ready" : "common.not-ready"))
+          + (self.ready && (self.speakerModelsReady || !self.restoreQueue.speakerRequested)
             ? "" : " " + L10n.text("models.install-or-reinstall-models-in")))
+    }
+  }
+
+  private func isModelReady(_ kind: ManagedModel) -> Bool {
+    switch kind {
+    case .ultra: ready
+    case .nemotron: speakerModelsReady
+    case .voice: voiceModelsReady
     }
   }
 
@@ -251,7 +288,7 @@ final class AppServices: ObservableObject {
   }
 
   func canInstall(_ kind: ManagedModel) -> Bool {
-    modes.active == nil && !restoring && installs.canStart(kind)
+    !modelShutdown && modes.active == nil && !restoring && installs.canStart(kind)
   }
 
   private func performInstall(_ kind: ManagedModel) async -> Bool {
@@ -387,6 +424,8 @@ final class AppServices: ObservableObject {
   }
 
   func prepareShutdown(savesFiles: Bool = true) {
+    modelShutdown = true
+    restoreTask?.cancel()
     history.audio.stop()
     meeting.prepareShutdown()
     files.prepareShutdown(saveCurrent: savesFiles)

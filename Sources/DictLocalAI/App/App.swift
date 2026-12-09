@@ -146,6 +146,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     RunLoop.main.add(heartbeat, forMode: .common)
     heartbeatTimer = heartbeat
+    let workspaceNotifications = NSWorkspace.shared.notificationCenter
+    workspaceNotifications.publisher(for: NSWorkspace.willSleepNotification)
+      .sink { _ in DiagnosticLog.shared.suspendWatchdog(true) }
+      .store(in: &subscriptions)
+    workspaceNotifications.publisher(for: NSWorkspace.didWakeNotification)
+      .sink { _ in DiagnosticLog.shared.suspendWatchdog(false) }
+      .store(in: &subscriptions)
     permissionRefreshTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) {
       [weak self] _ in
       MainActor.assumeIsolated {
@@ -271,6 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     permissionRefreshTimer?.invalidate()
     historyRefreshTimer?.invalidate()
     heartbeatTimer?.invalidate()
+    DiagnosticLog.shared.stopWatchdog()
     DiagnosticLog.shared.event("app", "terminate")
     guard !shutdownStarted else { return }
     DiagnosticLog.shared.event("app", "shutdown_begin")

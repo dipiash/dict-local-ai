@@ -37,7 +37,7 @@ DEFAULT_DATA = HOME / "Library/Application Support/Dict Local AI"
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 
 MS, SECONDS, COUNT, CHARS, SAMPLES = 36_000_000, 1_000_000.0, 10_000_000, 1_000_000, 10**9
-MODEL = ("ultra", "nemotron")
+MODEL = ("ultra", "nemotron", "voice")
 HOTKEY_STATUS = ("ready", "accessibility_missing", "tap_stopped", "tap_disabled", "secure_input")
 HOOK_EVENTS = ("dictation.before_insert", "dictation.inserted", "meeting.saved", "file.transcribed")
 HOOK_REASONS = ("none", "command_unavailable", "sandbox_unavailable", "launch_failed", "timeout",
@@ -55,6 +55,7 @@ SCHEMA = {
     "audio/engine_start_begin": {}, "audio/engine_start_end": {},
     "audio/engine_start_timeout": {"after": SECONDS},
     "dictation/start": {}, "dictation/start_failed": {}, "dictation/recognition_failed": {},
+    "dictation/empty_capture": {},
     "dictation/finish": {"samples": SAMPLES}, "dictation/completed": {"chars": CHARS},
     "dictation/asr_no_updates": {"elapsed": SECONDS}, "dictation/audio_backpressure": {},
     "dictation/audio_file_opened": {"temporary": "bool"},
@@ -97,6 +98,8 @@ SCHEMA = {
     "hotkeys/slow_callback": {"ms": MS}, "hotkeys/tap_started": {}, "hotkeys/tap_stopped": {},
     "hotkeys/tap_reenabled": {}, "hotkeys/secure_input_changed": {},
     "insertion/clipboard_restored": {}, "insertion/clipboard_restore_skipped": {},
+    "insertion/clipboard_changed_before_copy": {}, "insertion/clipboard_changed_before_paste": {},
+    "insertion/paste_skipped_copied": {}, "keychain/main_thread_call": {},
     "insertion/delivery_unavailable": {}, "insertion/manual_copy_failed": {},
     "insertion/paste_posted_unconfirmed": {}, "insertion/target_unavailable": {},
     "insertion/fallback_clipboard": {"chars": CHARS, "success": "bool"},
@@ -111,6 +114,9 @@ SCHEMA = {
     "models/installation_cancelled": {"model": MODEL},
     "models/receipt_verification_failed": {"model": MODEL},
     "models/restore_failed": {"model": MODEL}, "models/restored": {"model": MODEL},
+    "models/verify_timing": {"model": MODEL, "ms": MS, "success": "bool"},
+    "models/load_timing": {"model": MODEL, "ms": MS},
+    "models/warmup_timing": {"model": MODEL, "ms": MS},
     "nemotron3/model_ready": {"cached": "bool"}, "nemotron3/full_run_failed": {},
     "nemotron3/full_summary": {"duration": SECONDS, "turns": COUNT},
     "nemotron3-meeting/finalize_failed": {},
@@ -181,7 +187,7 @@ words
 """.split()
 
 NUMBER = re.compile(r"^\d{1,12}(?:\.\d{1,6})?(?:s|ms)?$")
-MAX_ELAPSED = 86_400.0
+MAX_ELAPSED = 999_999.0
 LINE = re.compile(
     r"^\[\+(\d{1,6}\.\d{1,6})s\] \[([a-z0-9-]{1,32})\] ([A-Za-z_][A-Za-z0-9_]{0,63})(?: (.*))?$")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")

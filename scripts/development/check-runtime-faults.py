@@ -19,9 +19,10 @@ HEADER = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+[+-]\d{4})\s+\S+
 MAX_LINE = 64 * 1024
 
 
-def check(stream, pid, start, end):
+def check(stream, pid, start, end, include_tcc=False):
     counts = Counter()
     observed = 0
+    tcc = 0
     for line in stream:
         if len(line) > MAX_LINE:
             raise ValueError("Oversized log line; export a smaller or complete interval")
@@ -32,10 +33,15 @@ def check(stream, pid, start, end):
         if not start <= at <= end:
             continue
         observed += 1
+        if include_tcc and "TCCAccessRequest() IPC" in line:
+            tcc += 1
         for key, signature in SIGNATURES.items():
             if signature.casefold() in line.casefold():
                 counts[key] += 1
-    return {"observed": observed, "faults": dict(sorted(counts.items()))}
+    result = {"observed": observed, "faults": dict(sorted(counts.items()))}
+    if include_tcc:
+        result["tcc_ipc"] = tcc
+    return result
 
 
 def main(argv=None):
@@ -44,13 +50,14 @@ def main(argv=None):
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--start", type=datetime.fromisoformat, required=True)
     parser.add_argument("--end", type=datetime.fromisoformat, required=True)
+    parser.add_argument("--include-tcc", action="store_true", help="Count scoped TCC IPC events without treating them as faults")
     args = parser.parse_args(argv)
     if args.pid <= 0 or args.start.tzinfo is None or args.end.tzinfo is None or args.start >= args.end:
         parser.error("Require a positive PID and an increasing timezone-aware interval")
     with args.log.open(encoding="utf-8", errors="replace") as stream:
         try:
             result = check(iter(lambda: stream.readline(MAX_LINE + 1), ""),
-                           args.pid, args.start, args.end)
+                           args.pid, args.start, args.end, include_tcc=args.include_tcc)
         except ValueError as exc:
             parser.error(str(exc))
     print(json.dumps(result, sort_keys=True))

@@ -29,7 +29,9 @@ class ArchitectureContracts(unittest.TestCase):
         for target, modules in allowed.items():
             for path, source in swift_sources(SOURCES / target):
                 imports = set(re.findall(r"(?m)^\s*import\s+(\w+)", source))
-                self.assertLessEqual(imports, modules, str(path))
+                # The bounded session writer uses exclusive, no-follow POSIX file creation.
+                permitted = modules | {"Darwin", "Glibc"} if path.name == "BoundedSessionLog.swift" else modules
+                self.assertLessEqual(imports, permitted, str(path))
 
     def test_meeting_audio_reaches_the_pipeline_only_through_the_route(self):
 

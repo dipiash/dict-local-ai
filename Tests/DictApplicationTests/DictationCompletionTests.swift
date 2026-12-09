@@ -86,6 +86,29 @@ final class DictationCompletionTests: XCTestCase {
   }
 
   @MainActor
+  func testFinalClipboardOutcomesNeverRetryThePasteboard() async throws {
+    let completion = try XCTUnwrap(DictationCompletion(transcript: transcript, duration: 3))
+    let workflow = DictationWorkflow(modes: ModeCoordinator(), writer: { TestRecordingWriter() })
+    let cases: [(TextInsertionOutcome, DictationCompletion.Delivery)] = [
+      (.copied, .copied), (.retained, .retained),
+    ]
+    for (outcome, expected) in cases {
+      let result = workflow.finish(
+        completion, saveHistory: true, insert: { _ in outcome },
+        insertInEditor: { _ in
+          XCTFail("Unexpected editor fallback")
+          return false
+        },
+        copy: { _ in
+          XCTFail("Unexpected clipboard fallback")
+          return false
+        })
+      XCTAssertEqual(result.delivery, expected)
+      guard case .success? = result.history else { return XCTFail("Expected history save") }
+    }
+  }
+
+  @MainActor
   func testHistoryFailureStillDeliversTheResult() async throws {
     let completion = try XCTUnwrap(DictationCompletion(transcript: transcript, duration: 3))
     let workflow = DictationWorkflow(

@@ -378,7 +378,9 @@ final class DictationSession: ObservableObject {
     finish()
   }
   func finish() {
-    if phase == .processing, awaitingInitialPipeline, holdMode.endsOnRelease {
+    if phase == .processing, awaitingInitialPipeline || preparingMicrophone,
+      holdMode.endsOnRelease
+    {
       cancel()
       return
     }
@@ -402,6 +404,13 @@ final class DictationSession: ObservableObject {
       let tail = await self.audio.stopAndDrain(requestID: requestID)
       guard self.session === session, !session.cancelled else { return }
       self.sentSamples += tail.count
+      if self.sentSamples == 0 {
+        DiagnosticLog.shared.event("dictation", "empty_capture")
+        self.cancel()
+        self.showTransientNotice(
+          L10n.text("dictation.no-speech-detected"), duration: .milliseconds(2600))
+        return
+      }
       self.recording?.close()
       if !tail.isEmpty {
         _ = self.pipeline?.append(

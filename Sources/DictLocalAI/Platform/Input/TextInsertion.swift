@@ -167,22 +167,32 @@ enum TextInsertion {
       return .inserted
     }
 
+    let board = NSPasteboard.general
+    let beforeCopy = board.changeCount
     let previousClipboard = clipboardRestorer.prepare(enabled: restoreClipboard)
+    guard board.changeCount == beforeCopy else {
+      DiagnosticLog.shared.event("insertion", "clipboard_changed_before_copy")
+      return .retained
+    }
     guard copy(text) else {
       DiagnosticLog.shared.event("insertion", "delivery_unavailable", "reason=clipboard_write")
-      return .unavailable
+      return .retained
     }
-    let board = NSPasteboard.general
     let copiedChange = board.changeCount
-    guard matches(target), board.changeCount == copiedChange,
-      board.string(forType: .string) == text
-    else {
-      DiagnosticLog.shared.event(
-        "insertion", "delivery_unavailable", "reason=focus_or_clipboard_changed_before_paste")
-      return .unavailable
+    let sameTarget = matches(target)
+    guard board.changeCount == copiedChange, board.string(forType: .string) == text else {
+      DiagnosticLog.shared.event("insertion", "clipboard_changed_before_paste")
+      return .retained
+    }
+    guard sameTarget else {
+      DiagnosticLog.shared.event("insertion", "paste_skipped_copied")
+      return .copied
     }
     guard let events = pasteKeyEvents() else {
-      guard postShortUnicode(text, target: target) else { return .unavailable }
+      guard postShortUnicode(text, target: target) else {
+        return board.changeCount == copiedChange && board.string(forType: .string) == text
+          ? .copied : .retained
+      }
       clipboardRestorer.restoreAfterPaste(previousClipboard, pasteChangeCount: copiedChange)
       return .pasteRequested
     }

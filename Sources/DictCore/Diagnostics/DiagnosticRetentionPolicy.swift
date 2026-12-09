@@ -17,11 +17,19 @@ public enum DiagnosticRetentionPolicy {
   }
 
   public static func sessionPID(_ name: String) -> Int32? {
-    let parts = name.split(separator: "-", omittingEmptySubsequences: false)
-    guard parts.count == 4, parts[0] == "session", parts[1].count == 8,
+    guard name.hasSuffix(".log") else { return nil }
+    let parts = name.dropLast(4).split(separator: "-", omittingEmptySubsequences: false)
+    guard parts.count == 4 || parts.count == 5, parts[0] == "session", parts[1].count == 8,
       parts[2].count == 6, parts[1].allSatisfy(\.isNumber), parts[2].allSatisfy(\.isNumber),
-      parts[3].hasSuffix(".log"), let pid = Int32(parts[3].dropLast(4)), pid > 0
+      let pid = Int32(parts[3]), pid > 0
     else { return nil }
+    if parts.count == 5 {
+      let segment = parts[4]
+      guard segment.count == 7, segment.first == "r",
+        segment.dropFirst().allSatisfy(\.isNumber),
+        let number = Int(segment.dropFirst()), number > 0
+      else { return nil }
+    }
     return pid
   }
 

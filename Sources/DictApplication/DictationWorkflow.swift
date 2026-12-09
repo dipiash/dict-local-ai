@@ -110,6 +110,8 @@ public struct DictationWorkflow {
     switch insert(text) {
     case .inserted: return (.inserted, history)
     case .pasteRequested: return (.pasteRequested, history)
+    case .copied: return (.copied, history)
+    case .retained: return (.retained, history)
     case .unavailable:
       if insertInEditor(text) { return (.inserted, history) }
       return (copy(text) ? .copied : .retained, history)

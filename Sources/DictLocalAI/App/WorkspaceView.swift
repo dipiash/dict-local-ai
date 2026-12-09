@@ -144,11 +144,15 @@ struct WorkspaceView: View {
         case .files:
           FileTranscriptionView(
             controller: controller.files, speechReady: controller.ready,
-            speakerModelsReady: controller.speakerModelsReady)
+            speakerModelsReady: controller.speakerModelsReady
+          )
+          .task { controller.requestSpeakerModels() }
         case .meeting:
           MeetingView(
             controller: controller.meeting, preferences: controller.preferences,
-            speechReady: controller.ready, speakerModelsReady: controller.speakerModelsReady)
+            speechReady: controller.ready, speakerModelsReady: controller.speakerModelsReady
+          )
+          .task { controller.requestSpeakerModels() }
         case .settings: settings
         case .history:
           HistoryView(
@@ -454,7 +458,9 @@ struct WorkspaceView: View {
             installing: controller.installing, progress: controller.progress,
             message: controller.setupMessage,
             canInstall: controller.canInstall,
-            modelRevision: controller.modelRevision, installModel: controller.installModel)
+            modelRevision: controller.modelRevision, installModel: controller.installModel
+          )
+          .task { controller.requestSpeakerModels() }
         case .shortcuts: shortcutsSettings
         case .microphone: microphoneSettings
         case .storage: storageSettings

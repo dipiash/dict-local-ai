@@ -76,6 +76,7 @@ struct SecurityToolKeychain: Sendable {
   }
 
   static func runTool(arguments: [String], stdin: String?) -> Outcome? {
+    if Thread.isMainThread { DiagnosticLog.shared.event("keychain", "main_thread_call") }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: tool)
     process.arguments = arguments

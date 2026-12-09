@@ -12,19 +12,33 @@ final class DictationMatchWiringTests: IsolatedTestCase {
   private final class Capture: DictationCapturing, @unchecked Sendable {
     private let lock = NSLock()
     private var pending: [Float] = []
-    var count: Int { 0 }
+    private let samples: Int
+    private let delay: Duration
+    let opening = Mutex(false)
+    init(samples: Int = 32_000, delay: Duration = .zero) {
+      self.samples = samples
+      self.delay = delay
+    }
+    var count: Int { lock.withLock { pending.count } }
     var level: Float { 0 }
     var stalled: Bool { false }
-    func drain() -> [Float] { [] }
+    func drain() -> [Float] {
+      lock.withLock {
+        defer { pending.removeAll() }
+        return pending
+      }
+    }
     func attach(sink: @escaping @Sendable ([Float]) -> Void) {
       sink(lock.withLock { pending })
     }
-    func erase() {}
+    func erase() { lock.withLock { pending.removeAll() } }
     func start(deviceID: String, requestID: UUID) async throws {
-      lock.withLock { pending = [Float](repeating: 0.2, count: 32_000) }
+      opening.withLock { $0 = true }
+      try await Task.sleep(for: delay)
+      lock.withLock { pending = [Float](repeating: 0.2, count: samples) }
     }
-    func stop(requestID: UUID, discard: Bool) async {}
-    func stopAndDrain(requestID: UUID) async -> [Float] { [] }
+    func stop(requestID: UUID, discard: Bool) async { if discard { erase() } }
+    func stopAndDrain(requestID: UUID) async -> [Float] { drain() }
   }
 
   private struct Failure: Error {}
@@ -85,7 +99,7 @@ final class DictationMatchWiringTests: IsolatedTestCase {
     var session: DictationSession!
   }
 
-  private func scene(failFirst: Bool, folder: URL) -> Scene {
+  private func scene(failFirst: Bool, folder: URL, capture: Capture = Capture()) -> Scene {
     let suite = UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defaults.removePersistentDomain(forName: suite)
@@ -98,7 +112,7 @@ final class DictationMatchWiringTests: IsolatedTestCase {
     let session = DictationSession(
       preferences: preferences, hotkeys: Hotkeys(accessibility: { false }, tapDriver: .inert),
       recognizer: Recognizer(failFirst: failFirst),
-      makeAudio: { _ in Capture() },
+      makeAudio: { _ in capture },
       workflow: DictationWorkflow(
         modes: ModeCoordinator(),
         writer: { try RecordingStore(url: database, audioDirectory: audioDirectory) }),
@@ -140,6 +154,40 @@ final class DictationMatchWiringTests: IsolatedTestCase {
       XCTAssertEqual(scene.session.phase, .idle)
       await Task.yield()
       XCTAssertEqual(scene.session.phase, .idle)
+      XCTAssertEqual(scene.matched.withLock { $0.count }, 0)
+    }
+  }
+
+  func testReleaseWhileMicrophoneIsOpeningCancelsHoldDictation() async {
+    await withFolder { folder in
+      let capture = Capture(delay: .seconds(30))
+      let scene = scene(failFirst: false, folder: folder, capture: capture)
+      scene.session.start(handsFree: false)
+      await until("microphone opening") { capture.opening.withLock { $0 } }
+      scene.session.finish()
+      XCTAssertEqual(scene.session.phase, .idle)
+      await Task.yield()
+      XCTAssertEqual(scene.session.phase, .idle)
+      XCTAssertEqual(scene.matched.withLock { $0.count }, 0)
+    }
+  }
+
+  func testEmptyCaptureDoesNotDeliverOrMatchAResult() async {
+    await withFolder { folder in
+      let scene = scene(failFirst: false, folder: folder, capture: Capture(samples: 0))
+      scene.session.insertText = { _, _, _ in
+        XCTFail("Empty capture must not insert text")
+        return .unavailable
+      }
+      scene.session.copyText = { _ in
+        XCTFail("Empty capture must not copy text")
+        return false
+      }
+      scene.session.start(handsFree: true)
+      await until("recording") { scene.session.phase == .recording }
+      scene.session.finish()
+      await until("empty-capture notice") { scene.session.phase == .result }
+      XCTAssertEqual(scene.session.text, "")
       XCTAssertEqual(scene.matched.withLock { $0.count }, 0)
     }
   }
