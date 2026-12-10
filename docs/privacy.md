@@ -2,7 +2,7 @@
 
 Speech recognition and diarization run on the Mac. Model installation contacts Hugging Face; source builds retrieve dependencies and development tools. There is no application telemetry service. Local diagnostic logs can contain operational metadata and errors; review them before sharing. The support-bundle command creates an allowlisted, redacted preview and requires confirmation before packaging.
 
-At startup, the app removes eligible closed session logs older than 30 days and limits eligible closed session logs to 128 MiB, keeping newer files first. It leaves the current session, potentially active sessions, and unrelated files alone. This is not a limit on active logs or all diagnostic files. Support previews bound the amount read from each session and may report truncated or skipped inputs; inspect the preview before sharing.
+At startup, eligible closed session logs are retained for up to 30 days within a 128 MiB budget. Potentially active sessions and unrelated files are not removed by this cleanup. Each new running session rotates its active file at 2 MiB and retains up to seven previous segments. The current log path remains stable; oldest segments are removed first, and failed writes are reported rather than silently extending the limit. These limits apply to eligible session logs, not development reports or all diagnostic files. Support previews have separate input limits and may report truncated or skipped inputs; inspect the preview before sharing.
 
 ## Storage and permissions
 

@@ -15,8 +15,11 @@ extension RecognitionService: FileRecognizing, MeetingRecognizing {
     onFailure: @escaping @MainActor @Sendable (Error) -> Void,
     onFinalize: @escaping @MainActor @Sendable (MicrophoneSpeakers.Final) -> Void
   ) async throws -> any MeetingRecognizingPipeline {
-    try await makePipeline(
-      ownVoice: true, ownerVoice: ownerVoiceProvider.withLock { $0 }?(), onUpdate: onUpdate,
+    let provider = ownerVoiceProvider.withLock { $0 }
+    let owner = await Task.detached(priority: .utility) { provider?() }.value
+    try Task.checkCancellation()
+    return try await makePipeline(
+      ownVoice: true, ownerVoice: owner, onUpdate: onUpdate,
       onFailure: onFailure, onOwnFinal: onFinalize)
   }
 }

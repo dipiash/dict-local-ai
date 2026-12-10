@@ -235,7 +235,8 @@ class LeakTests(unittest.TestCase):
 
     def test_time_header_is_range_checked_and_rounded(self):
         self.assertIsNone(self.line("[+6505550123.000s] [app] launch"))
-        self.assertIsNone(self.line("[+86400.5s] [app] launch"))
+        self.assertEqual(self.line("[+86400.5s] [app] launch"), "[+86400.5s] [app] launch\n")
+        self.assertIsNone(self.line("[+999999.5s] [app] launch"))
         self.assertEqual(self.line("[+12.345s] [app] launch"), "[+12.3s] [app] launch\n")
         self.assertEqual(self.line("[+0.008s] [app] launch"), "[+0.0s] [app] launch\n")
 

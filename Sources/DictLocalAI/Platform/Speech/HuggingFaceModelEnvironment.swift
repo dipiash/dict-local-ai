@@ -44,10 +44,16 @@ struct HuggingFaceModelEnvironment: ModelSetupEnvironment {
   func readReceipt(for kind: ManagedModel) -> HuggingFaceReceipt? { HuggingFaceModels.read(kind) }
 
   func verifiedDirectory(for kind: ManagedModel, receipt: HuggingFaceReceipt) async -> URL? {
+    let began = ProcessInfo.processInfo.systemUptime
     let root = HuggingFaceModels.installationsRoot(kind)
-    return await Task.detached(priority: .utility) {
+    let directory = await Task.detached(priority: .utility) {
       HuggingFaceModels.verifiedDirectory(kind, receipt: receipt, root: root)
     }.value
+    DiagnosticLog.shared.event(
+      "models", "verify_timing",
+      "model=\(kind.rawValue) ms=\(DiagnosticFields.milliseconds(ProcessInfo.processInfo.systemUptime - began)) success=\(directory != nil)"
+    )
+    return directory
   }
 
   func removeInstallation(at directory: URL) { try? FileManager.default.removeItem(at: directory) }

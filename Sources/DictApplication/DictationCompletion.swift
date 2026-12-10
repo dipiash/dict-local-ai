@@ -3,6 +3,8 @@ import DictCore
 public enum TextInsertionOutcome: Equatable {
   case inserted
   case pasteRequested
+  case copied
+  case retained
   case unavailable
 }
 

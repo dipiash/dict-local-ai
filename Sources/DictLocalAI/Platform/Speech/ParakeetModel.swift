@@ -231,11 +231,19 @@ final class RecognitionService {
   private var nemotronModels: Nemotron3Models?
   private var meetingNemotronModels: Nemotron3Models?
   func load(_ directory: URL, publish: @Sendable () throws -> Void = {}) throws {
+    let began = ProcessInfo.processInfo.systemUptime
     let model = try ParakeetModel(directory: directory)
+    let loaded = ProcessInfo.processInfo.systemUptime
+    DiagnosticLog.shared.event(
+      "models", "load_timing", "model=ultra ms=\(DiagnosticFields.milliseconds(loaded - began))")
     let warmup = [Float](repeating: 0.001, count: 1280)
     if let window = AudioWindow.next(start: 0, available: warmup.count, final: true) {
       _ = try model.decode(samples: warmup, window: window, cancelled: { false })
     }
+    DiagnosticLog.shared.event(
+      "models", "warmup_timing",
+      "model=ultra ms=\(DiagnosticFields.milliseconds(ProcessInfo.processInfo.systemUptime - loaded))"
+    )
     try publish()
     self.model = model
   }
@@ -243,8 +251,13 @@ final class RecognitionService {
   func loadSpeakerModels(
     _ directory: URL, publish: @Sendable () throws -> Void = {}
   ) async throws {
+    let began = ProcessInfo.processInfo.systemUptime
     let meeting = try await Nemotron3Models.load(config: .fast32, directory: directory)
     let file = try await Nemotron3Models.load(config: .fast128, directory: directory)
+    DiagnosticLog.shared.event(
+      "models", "load_timing",
+      "model=nemotron ms=\(DiagnosticFields.milliseconds(ProcessInfo.processInfo.systemUptime - began))"
+    )
     try publish()
     meetingNemotronModels = meeting
     nemotronModels = file

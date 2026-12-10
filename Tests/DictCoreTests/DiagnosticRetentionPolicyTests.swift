@@ -20,7 +20,12 @@ final class DiagnosticRetentionPolicyTests: XCTestCase {
 
   func testOnlyRecognizedPositiveSessionPIDsAreEligible() {
     XCTAssertEqual(DiagnosticRetentionPolicy.sessionPID("session-20000101-000000-42.log"), 42)
-    for name in ["session-20000101-000000-0.log", "session-other.log", "notes.log"] {
+    XCTAssertEqual(
+      DiagnosticRetentionPolicy.sessionPID("session-20000101-000000-42-r000001.log"), 42)
+    for name in [
+      "session-20000101-000000-0.log", "session-other.log", "notes.log",
+      "session-20000101-000000-42-r000000.log", "session-20000101-000000-42-other.log",
+    ] {
       XCTAssertNil(DiagnosticRetentionPolicy.sessionPID(name))
     }
   }

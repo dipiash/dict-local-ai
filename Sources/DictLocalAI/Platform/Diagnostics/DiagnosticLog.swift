@@ -7,12 +7,12 @@ final class DiagnosticLog: @unchecked Sendable {
   static let shared = DiagnosticLog()
 
   private let lock = NSLock()
-  private let handle: FileHandle?
+  private let writer: BoundedSessionLog?
   private(set) var activeLogURL: URL?
   private let system = Logger(subsystem: "app.dictlocalai", category: "diagnostics")
   private let started = ProcessInfo.processInfo.systemUptime
-  private var lastMainHeartbeat = ProcessInfo.processInfo.systemUptime
-  private var stalled = false
+  private let heartbeatLock = NSLock()
+  private var heartbeat = WatchdogHeartbeat(now: ProcessInfo.processInfo.systemUptime)
   private var watchdog: DispatchSourceTimer?
   private var dropped = DroppedLogRun()
 
@@ -27,16 +27,12 @@ final class DiagnosticLog: @unchecked Sendable {
     let name =
       "session-\(formatter.string(from: Date()))-\(ProcessInfo.processInfo.processIdentifier).log"
     let url = base.appendingPathComponent(name)
-    if fileManager.createFile(
-      atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
-    {
-      let opened = try? FileHandle(forWritingTo: url)
-      handle = opened
-      activeLogURL = opened == nil ? nil : url
+    if (try? base.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false {
+      writer = try? BoundedSessionLog(url: url)
     } else {
-      handle = nil
-      activeLogURL = nil
+      writer = nil
     }
+    activeLogURL = writer == nil ? nil : url
     DispatchQueue.global(qos: .utility).async {
       Self.pruneClosedLogs(in: base, active: url)
     }
@@ -75,16 +71,15 @@ final class DiagnosticLog: @unchecked Sendable {
   func event(_ area: String, _ name: String, _ values: String = "") {
     let line = format(area, name, values)
     lock.lock()
-    if let handle {
-      // Use the throwing writer so disk-full errors are handled without an Objective-C exception.
+    if let writer {
       do {
         if dropped.pending > 0 {
-          try handle.write(
-            contentsOf: Data(
+          try writer.append(
+            Data(
               format("diagnostics", "lines_dropped", "count=\(dropped.pending)").utf8))
           dropped.clear()
         }
-        try handle.write(contentsOf: Data(line.utf8))
+        try writer.append(Data(line.utf8))
       } catch {
         if dropped.failed() { reportFirstDroppedWrite(error) }
       }
@@ -111,32 +106,39 @@ final class DiagnosticLog: @unchecked Sendable {
   }
 
   func mainHeartbeat() {
-    lock.lock()
-    lastMainHeartbeat = ProcessInfo.processInfo.systemUptime
-    stalled = false
-    lock.unlock()
+    heartbeatLock.withLock { heartbeat.beat(now: ProcessInfo.processInfo.systemUptime) }
+  }
+
+  func suspendWatchdog(_ suspended: Bool) {
+    heartbeatLock.withLock {
+      heartbeat.setSuspended(suspended, now: ProcessInfo.processInfo.systemUptime)
+    }
   }
 
   func startWatchdog() {
-    lock.lock()
-    if watchdog != nil {
-      lock.unlock()
-      return
+    heartbeatLock.withLock {
+      guard watchdog == nil else { return }
+      heartbeat = WatchdogHeartbeat(now: ProcessInfo.processInfo.systemUptime)
+      let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+      watchdog = timer
+      timer.schedule(deadline: .now() + 5, repeating: 5)
+      timer.setEventHandler { [weak self] in
+        guard let self else { return }
+        let lag = self.heartbeatLock.withLock {
+          self.heartbeat.poll(now: ProcessInfo.processInfo.systemUptime)
+        }
+        if let lag { self.event("watchdog", "main_thread_stall", "seconds=\(Int(lag))") }
+      }
+      timer.resume()
     }
-    let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
-    watchdog = timer
-    lock.unlock()
-    timer.schedule(deadline: .now() + 5, repeating: 5)
-    timer.setEventHandler { [weak self] in
-      guard let self else { return }
-      self.lock.lock()
-      let lag = ProcessInfo.processInfo.systemUptime - self.lastMainHeartbeat
-      let shouldReport = lag > 10 && !self.stalled
-      if shouldReport { self.stalled = true }
-      self.lock.unlock()
-      if shouldReport { self.event("watchdog", "main_thread_stall", "seconds=\(Int(lag))") }
+  }
+
+  func stopWatchdog() {
+    heartbeatLock.withLock {
+      watchdog?.cancel()
+      watchdog = nil
+      heartbeat.setSuspended(true, now: ProcessInfo.processInfo.systemUptime)
     }
-    timer.resume()
   }
 }
 
